@@ -1,0 +1,9 @@
+<div id="event-display" class="event-display"></div>
+
+<lib-event-display-toolbar
+  [geometries]="geometries()"
+  (resetCamera)="onResetCamera()"
+  (toggleGeometry)="onToggleGeometry($event)"
+  (fileSelected)="onFileSelected($event)"
+  (loadRootDemo)="onLoadRootDemo()"
+></lib-event-display-toolbar>

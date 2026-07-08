@@ -1,0 +1,27 @@
+.toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: rgba(20, 20, 20, 0.7);
+  color: #fff;
+  border-radius: 6px;
+  font-family: sans-serif;
+  font-size: 13px;
+
+  button {
+    cursor: pointer;
+  }
+
+  .geometry-toggle,
+  .file-input {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+}

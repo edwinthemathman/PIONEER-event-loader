@@ -1,0 +1,22 @@
+{
+  "name": "phoenix-event-display",
+  "version": "0.0.1",
+  "description": "Framework-agnostic core library for a Phoenix-style particle physics event display, built on three.js. Loads detector geometry and JSON/ROOT event data and renders them in 3D.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "jest"
+  },
+  "dependencies": {
+    "three": "^0.185.1",
+    "jsroot": "^7.11.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.185.0",
+    "typescript": "^5.9.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.0",
+    "@types/jest": "^29.5.0"
+  }
+}

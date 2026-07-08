@@ -1,0 +1,20 @@
+<div class="toolbar">
+  <button type="button" (click)="onResetCamera()">Reset camera</button>
+  <button type="button" (click)="onLoadRootDemo()">Load ROOT demo</button>
+
+  @for (geometry of geometries; track geometry.name) {
+    <label class="geometry-toggle">
+      <input
+        type="checkbox"
+        [checked]="geometry.visible"
+        (change)="onToggleGeometry(geometry.name)"
+      />
+      {{ geometry.name }}
+    </label>
+  }
+
+  <label class="file-input">
+    Load event file
+    <input type="file" accept=".json,.root" (change)="onFileInputChange($event)" />
+  </label>
+</div>

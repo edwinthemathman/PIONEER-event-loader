@@ -1,0 +1,6 @@
+{
+  "name": "Generic Detector Demo",
+  "defaultGeometry": "assets/geometry/generic/generic-detector.json",
+  "defaultEvent": "assets/files/event_data/default-event.json",
+  "defaultEventFormat": "json"
+}

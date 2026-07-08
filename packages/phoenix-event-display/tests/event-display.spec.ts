@@ -1,0 +1,51 @@
+import { EventDisplay } from '../src/event-display';
+import { PhoenixLoader } from '../src/loaders/phoenix-loader';
+
+// EventDisplay.init() requires a real WebGL canvas, so these tests exercise
+// everything that doesn't need a browser: geometry/event loading against
+// the SceneManager, which is enough to validate the facade's wiring.
+describe('EventDisplay', () => {
+  it('adds procedurally described geometry to the scene', () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    eventDisplay.loadGeometry(
+      { name: 'Test Detector', elements: [{ type: 'cylinder', name: 'Barrel', radiusTop: 100, radiusBottom: 100, height: 200 }] },
+      'Test Detector',
+    );
+
+    const scene = eventDisplay.getScene();
+    const geometryGroup = scene.children.find((child) => child.name === 'Geometries')!;
+    expect(geometryGroup.children).toHaveLength(1);
+    expect(geometryGroup.children[0].name).toBe('Test Detector');
+  });
+
+  it('loads event data and registers its collections in StateManager', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new PhoenixLoader();
+    const data = {
+      '1/1': {
+        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
+      },
+    };
+
+    await eventDisplay.loadEvent(data, '1/1', loader);
+
+    expect(eventDisplay.getStateManager().getEventData()).toBe('1/1');
+    expect(eventDisplay.getStateManager().getCollections().map((c) => c.name)).toEqual(['GenericTracks']);
+  });
+
+  it('clearEvent() empties the event data group and state', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new PhoenixLoader();
+    const data = {
+      '1/1': { Hits: { GenericHits: [{ pos: [0, 0, 0] as [number, number, number] }] } },
+    };
+    await eventDisplay.loadEvent(data, '1/1', loader);
+
+    eventDisplay.clearEvent();
+
+    expect(eventDisplay.getStateManager().getEventData()).toBeNull();
+    const scene = eventDisplay.getScene();
+    const eventDataGroup = scene.children.find((child) => child.name === 'EventData')!;
+    expect(eventDataGroup.children).toHaveLength(0);
+  });
+});

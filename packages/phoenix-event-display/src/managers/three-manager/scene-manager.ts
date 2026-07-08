@@ -1,0 +1,68 @@
+import { Scene, Group, AmbientLight, DirectionalLight, Object3D } from 'three';
+import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../../helpers/constants';
+
+/**
+ * Owns the three.js Scene along with two top-level groups (geometry and event
+ * data) so the two can be cleared/toggled independently, mirroring Phoenix's
+ * scene-manager.
+ */
+export class SceneManager {
+  private readonly scene: Scene;
+  private readonly geometries: Group;
+  private readonly eventData: Group;
+
+  constructor() {
+    this.scene = new Scene();
+
+    this.geometries = new Group();
+    this.geometries.name = GEOMETRY_GROUP_NAME;
+    this.scene.add(this.geometries);
+
+    this.eventData = new Group();
+    this.eventData.name = EVENT_DATA_GROUP_NAME;
+    this.scene.add(this.eventData);
+
+    this.scene.add(new AmbientLight(0xffffff, 0.6));
+    const directional = new DirectionalLight(0xffffff, 0.8);
+    directional.position.set(500, 800, 500);
+    this.scene.add(directional);
+  }
+
+  getScene(): Scene {
+    return this.scene;
+  }
+
+  addGeometry(object: Object3D, name: string): void {
+    object.name = name;
+    this.geometries.add(object);
+  }
+
+  addEventDataGroup(group: Group): void {
+    this.eventData.add(group);
+  }
+
+  clearEventData(): void {
+    while (this.eventData.children.length > 0) {
+      this.eventData.remove(this.eventData.children[0]);
+    }
+  }
+
+  setGeometryVisibility(name: string, visible: boolean): void {
+    const object = this.geometries.children.find((child) => child.name === name);
+    if (object) {
+      object.visible = visible;
+    }
+  }
+
+  setAllGeometryVisibility(visible: boolean): void {
+    this.geometries.visible = visible;
+  }
+
+  getGeometryGroup(): Group {
+    return this.geometries;
+  }
+
+  getEventDataGroup(): Group {
+    return this.eventData;
+  }
+}
