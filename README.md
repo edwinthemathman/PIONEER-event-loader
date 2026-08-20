@@ -17,19 +17,16 @@ packages/
 │                              event data loaders. No UI framework dependency.
 └── phoenix-ng/               # Angular workspace (reference app)
     └── projects/
-        ├── phoenix-app/            # the demo application
-        └── phoenix-ui-components/  # a small Angular UI component library
+        └── phoenix-app/      # the demo application
 ```
 
 ### `phoenix-event-display`
 
-- `managers/three-manager/` - `SceneManager`, `RendererManager`,
-  `ControlsManager` (OrbitControls), `SelectionManager` (click picking),
-  `ColorManager` (default colors per collection type), `ImportManager`
-  (detector geometry).
-- `managers/` - `LoadingManager` (async progress), `StateManager` (current
-  event + collection visibility), `UrlOptionsManager` (`?file=&type=` deep
-  links).
+- `managers/` - `SceneManager`, `RendererManager`, `ControlsManager`
+  (OrbitControls), `SelectionManager` (click picking), `ColorManager`
+  (default colors per collection type), `ImportManager` (detector geometry),
+  `LoadingManager` (async progress), `StateManager` (current event +
+  collection visibility), `UrlOptionsManager` (`?file=&type=` deep links).
 - `loaders/` - `EventDataLoader` (abstract contract), `PhoenixLoader` (native
   JSON schema), `JSRootEventLoader` (reads `.root` files in-browser via the
   `jsroot` npm package - no backend service).
@@ -39,13 +36,47 @@ packages/
 
 ### `phoenix-ng`
 
-- `phoenix-app` - bootstraps `EventDisplay` on load, fetches a procedural
-  "generic detector" geometry and a sample JSON event, and renders them
-  immediately. A toolbar lets you reset the camera, toggle geometry
-  visibility, load your own `.json`/`.root` file, or load the bundled real
-  ROOT sample.
-- `phoenix-ui-components` - an Angular library holding the toolbar component
-  (`EventDisplayToolbar`).
+`phoenix-app` bootstraps `EventDisplay` on load, loads a real ROOT detector
+geometry (see below) and a sample JSON event, and renders them immediately.
+`src/app/components/event-display-toolbar/` holds the one UI component
+(`EventDisplayToolbar`) - reset/reframe the camera, switch detector geometry
+via a dropdown, toggle geometry visibility, load your own `.json`/`.root`
+file, or load the bundled real ROOT event-data sample.
+
+## Detector geometry
+
+Two independent geometry pipelines exist:
+
+- **Procedural** (`ImportManager.loadGeometryFromJSON`) - the small
+  declarative JSON primitive format described in "Simplifications" below.
+  Selectable in the toolbar as "Generic Detector (procedural)".
+- **Real ROOT geometry** (`ImportManager.loadGeometryFromRoot`) - reads a
+  ROOT file's `TGeoManager` object (the actual detector volume/shape/material
+  tree ROOT uses) and converts it to three.js meshes via jsroot's own
+  `build()` function from `jsroot/geom` - the same conversion ROOT's web
+  geometry viewer uses. This is real, non-procedural detector geometry.
+
+  The bundled files under `packages/phoenix-ng/projects/phoenix-app/public/assets/geometry/pioneer/`
+  are the PIONEER experiment's ATAR detector geometry, copied from a
+  separately-imported `phoenix-pioneer` repository (`packages/phoenix-pioneer/`,
+  its own git checkout). The toolbar's "Detector geometry" dropdown lists all
+  8 files (registered in `assets/config/root-geometries.json`) plus the
+  procedural option; selecting one replaces whatever geometry is currently
+  shown and the camera automatically reframes to fit it, since the files
+  range from ~45 to ~76 units across - very different scales than the
+  procedural detector's ~600-unit barrel.
+
+  **A non-obvious pitfall this hit**: jsroot does not use the npm `three`
+  package - it vendors a full copy of three.js source directly inside its
+  own package (`node_modules/jsroot/modules/three.mjs`, a different revision
+  than ours). Feeding jsroot's `build()` output directly into our own
+  `THREE.Scene` crashed the renderer (`matrixWorld.determinantAffine is not
+  a function`) because the two are entirely separate class hierarchies, even
+  at matching version numbers. The fix, in
+  `ImportManager.cloneIntoOwnThree()`: walk jsroot's output tree and rebuild
+  an equivalent tree using our own three.js classes, copying only plain data
+  (buffer attribute arrays, material color/opacity, local transform) across
+  the boundary - never passing a jsroot-constructed object into our renderer.
 
 ## Event data formats
 
@@ -72,21 +103,21 @@ file is treated as one event snapshot.
 
 ```bash
 npm install
-
-# core library
-npm run build --workspace=phoenix-event-display
-npm test --workspace=phoenix-event-display
-
-# Angular app (phoenix-ui-components must be built first - phoenix-app
-# consumes it from dist/ via a TS path mapping)
-cd packages/phoenix-ng
-npx ng build phoenix-ui-components
-npx ng serve phoenix-app
+npm run dev
 ```
 
-Then open http://localhost:4200 - the generic detector (barrel + endcaps +
-beam pipe) and three sample tracks/hits render immediately. Click "Load ROOT
-demo" to load the real bundled ROOT file (143 tracks, ~168k hit points).
+`npm run dev` serves the Angular app directly from the repo root (it proxies
+to `phoenix-ng`'s `ng serve`) - no separate library build step, since
+`phoenix-app` consumes `phoenix-event-display` via a TS path mapping straight
+to its `src/`, not a built `dist/`. `npm test` runs the core library's Jest
+suite; `npm run build` produces the production Angular bundle.
+
+Then open http://localhost:4200 - the real PIONEER "Base" ROOT detector
+geometry and three sample tracks/hits render immediately. Use the "Detector
+geometry" dropdown to switch between the 8 bundled real ROOT geometry files
+(or the procedural generic detector); the camera reframes automatically.
+Click "Load ROOT demo" to additionally load the bundled ROOT *event* file
+(143 tracks, ~168k hit points) on top of whichever geometry is shown.
 
 ## Simplifications vs. upstream Phoenix
 
@@ -110,9 +141,10 @@ port. Every deviation below is intentional:
   `THREE.Points` cloud (individual meshes would be far too many draw calls
   for ~168k points).
 - **UI component catalog**: only one real component, `EventDisplayToolbar`
-  (reset camera, toggle geometry, load a file). Phoenix's actual
-  `phoenix-ui-components` has a much larger catalog (collection info panels,
-  PDG lookup, VR entry point, etc.).
+  (reset camera, toggle geometry, load a file), living directly in
+  `phoenix-app` rather than a separate library. Upstream Phoenix's actual UI
+  component catalog is much larger (collection info panels, PDG lookup, VR
+  entry point, etc.) and does warrant its own library package there.
 - **No debug GUI panel** (e.g. `dat.gui`/`lil-gui` for tweaking wireframe/
   colors live) - a natural follow-up, not included here.
 - **Angular version**: uses Angular 20 (the latest version compatible with
@@ -120,4 +152,7 @@ port. Every deviation below is intentional:
   currently targets, and follows Angular 20's standalone-component /
   `public/` asset-folder conventions rather than the older NgModule /
   `src/assets/` layout Phoenix itself still uses.
-# physics-uw
+- **ROOT geometry bundle size**: the 8 PIONEER `.root` geometry files add
+  ~6.6MB to the repo/bundle. Real Phoenix instead loads geometry from a
+  configurable URL rather than bundling files directly; that's a reasonable
+  follow-up if this needs to scale beyond a fixed demo set.
