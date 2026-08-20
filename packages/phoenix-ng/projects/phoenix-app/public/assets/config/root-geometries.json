@@ -1,0 +1,34 @@
+[
+  {
+    "label": "PIONEER Base",
+    "path": "assets/geometry/pioneer/base.root"
+  },
+  {
+    "label": "PIONEER Default LYSO",
+    "path": "assets/geometry/pioneer/default-lyso.root"
+  },
+  {
+    "label": "PIONEER Default LYSO (DMAPS)",
+    "path": "assets/geometry/pioneer/default-lyso-dmaps.root"
+  },
+  {
+    "label": "PIONEER Output",
+    "path": "assets/geometry/pioneer/output.root"
+  },
+  {
+    "label": "PIONEER Default LYSO (variant)",
+    "path": "assets/geometry/pioneer/default-lyso-variant.root"
+  },
+  {
+    "label": "PIONEER Default LYSO Raw",
+    "path": "assets/geometry/pioneer/default-lyso-raw.root"
+  },
+  {
+    "label": "PIONEER Demonstrator (Josh)",
+    "path": "assets/geometry/pioneer/demonstrator-josh.root"
+  },
+  {
+    "label": "PIONEER Demonstrator (Josh) Raw",
+    "path": "assets/geometry/pioneer/demonstrator-josh-raw.root"
+  }
+]

@@ -2,8 +2,12 @@
 
 <lib-event-display-toolbar
   [geometries]="geometries()"
+  [geometryFiles]="geometryFiles()"
+  [selectedGeometryFile]="selectedGeometryFile()"
+  [rootDemoVisible]="rootDemoVisible()"
   (resetCamera)="onResetCamera()"
   (toggleGeometry)="onToggleGeometry($event)"
   (fileSelected)="onFileSelected($event)"
   (loadRootDemo)="onLoadRootDemo()"
+  (geometryFileSelected)="onGeometryFileSelected($event)"
 ></lib-event-display-toolbar>

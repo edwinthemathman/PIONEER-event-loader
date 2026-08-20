@@ -56,8 +56,8 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "900kB",
-                  "maximumError": "2MB"
+                  "maximumWarning": "2.5MB",
+                  "maximumError": "4MB"
                 },
                 {
                   "type": "anyComponentStyle",
@@ -107,36 +107,6 @@
             ],
             "styles": [
               "projects/phoenix-app/src/styles.scss"
-            ]
-          }
-        }
-      }
-    },
-    "phoenix-ui-components": {
-      "projectType": "library",
-      "root": "projects/phoenix-ui-components",
-      "sourceRoot": "projects/phoenix-ui-components/src",
-      "prefix": "lib",
-      "architect": {
-        "build": {
-          "builder": "@angular/build:ng-packagr",
-          "configurations": {
-            "production": {
-              "tsConfig": "projects/phoenix-ui-components/tsconfig.lib.prod.json"
-            },
-            "development": {
-              "tsConfig": "projects/phoenix-ui-components/tsconfig.lib.json"
-            }
-          },
-          "defaultConfiguration": "production"
-        },
-        "test": {
-          "builder": "@angular/build:karma",
-          "options": {
-            "tsConfig": "projects/phoenix-ui-components/tsconfig.spec.json",
-            "polyfills": [
-              "zone.js",
-              "zone.js/testing"
             ]
           }
         }

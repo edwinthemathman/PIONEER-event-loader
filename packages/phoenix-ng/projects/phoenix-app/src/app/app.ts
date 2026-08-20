@@ -1,6 +1,9 @@
 import { AfterViewInit, Component, signal } from '@angular/core';
-import { EventDisplayToolbar, GeometryVisibilityOption } from 'phoenix-ui-components';
+import { EventDisplayToolbar, GeometryFileOption, GeometryVisibilityOption } from './components/event-display-toolbar/event-display-toolbar';
 import { EventDisplayService } from './services/event-display.service';
+
+/** Synthetic path used to select the procedural generic-detector geometry from the same dropdown as the real ROOT files. */
+const PROCEDURAL_GEOMETRY_PATH = '__procedural__';
 
 @Component({
   selector: 'app-root',
@@ -10,15 +13,24 @@ import { EventDisplayService } from './services/event-display.service';
 })
 export class App implements AfterViewInit {
   protected readonly title = signal('phoenix-app');
-  protected readonly geometries = signal<GeometryVisibilityOption[]>([
-    { name: 'Generic Detector', visible: true },
-  ]);
+  protected readonly geometries = signal<GeometryVisibilityOption[]>([]);
+  protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
+  protected readonly selectedGeometryFile = signal(PROCEDURAL_GEOMETRY_PATH);
+  protected readonly rootDemoVisible = signal(false);
 
   constructor(private readonly eventDisplayService: EventDisplayService) {}
 
   async ngAfterViewInit(): Promise<void> {
     this.eventDisplayService.init('event-display');
-    await this.eventDisplayService.loadDemoGeometry();
+
+    const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
+    this.geometryFiles.set([
+      { label: 'Generic Detector (procedural)', path: PROCEDURAL_GEOMETRY_PATH },
+      ...rootFiles,
+    ]);
+
+    // Default to the first real ROOT detector geometry.
+    await this.selectGeometryFile(rootFiles[0]);
     await this.eventDisplayService.loadDemoEvent();
   }
 
@@ -35,6 +47,30 @@ export class App implements AfterViewInit {
     this.eventDisplayService.setGeometryVisibility(name, toggled.visible);
   }
 
+  async onGeometryFileSelected(file: GeometryFileOption): Promise<void> {
+    await this.selectGeometryFile(file);
+  }
+
+  private async selectGeometryFile(file: GeometryFileOption): Promise<void> {
+    const label =
+      file.path === PROCEDURAL_GEOMETRY_PATH
+        ? await this.loadProceduralGeometry()
+        : await this.loadRootGeometryFile(file);
+
+    this.selectedGeometryFile.set(file.path);
+    this.geometries.set([{ name: label, visible: true }]);
+  }
+
+  private async loadProceduralGeometry(): Promise<string> {
+    await this.eventDisplayService.loadDemoGeometry();
+    return 'Generic Detector';
+  }
+
+  private async loadRootGeometryFile(file: GeometryFileOption): Promise<string> {
+    await this.eventDisplayService.loadRootGeometry(file);
+    return file.label;
+  }
+
   async onFileSelected(file: File): Promise<void> {
     if (file.name.endsWith('.root')) {
       await this.eventDisplayService.loadRootFile(file);
@@ -42,9 +78,12 @@ export class App implements AfterViewInit {
       const json = JSON.parse(await file.text());
       await this.eventDisplayService.loadJsonEvent(json);
     }
+    // loadRootFile/loadJsonEvent both clear any previously loaded event data,
+    // including the ROOT demo overlay, so reset the toggle button to match.
+    this.rootDemoVisible.set(false);
   }
 
   async onLoadRootDemo(): Promise<void> {
-    await this.eventDisplayService.loadRootDemo();
+    this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
   }
 }
