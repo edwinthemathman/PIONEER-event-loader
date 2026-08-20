@@ -18,10 +18,13 @@
   }
 
   .geometry-toggle,
-  .file-input {
+  .file-input,
+  .geometry-file-select {
     display: flex;
     align-items: center;
     gap: 4px;
     cursor: pointer;
   }
+
+  flex-wrap: wrap;
 }

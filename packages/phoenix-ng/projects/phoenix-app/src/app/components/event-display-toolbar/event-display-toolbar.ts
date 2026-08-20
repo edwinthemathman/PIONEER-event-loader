@@ -5,14 +5,20 @@ export interface GeometryVisibilityOption {
   visible: boolean;
 }
 
+/** One selectable entry in the ROOT geometry file dropdown. */
+export interface GeometryFileOption {
+  label: string;
+  path: string;
+}
+
 /**
  * A minimal overlay toolbar for the event display: reset the camera, toggle
  * detector geometry visibility, and load an event file from disk.
  *
- * NOTE (simplification vs. upstream Phoenix): real Phoenix's
- * phoenix-ui-components library has a much larger component catalog
- * (collection info panels, PDG lookup, VR entry point, etc.) - this
- * skeleton implements only this one toolbar for a first pass.
+ * NOTE (simplification vs. upstream Phoenix): upstream Phoenix's UI
+ * component catalog is much larger (collection info panels, PDG lookup,
+ * VR entry point, etc.) - this skeleton implements only this one toolbar
+ * for a first pass.
  */
 @Component({
   selector: 'lib-event-display-toolbar',
@@ -22,11 +28,15 @@ export interface GeometryVisibilityOption {
 })
 export class EventDisplayToolbar {
   @Input() geometries: GeometryVisibilityOption[] = [];
+  @Input() geometryFiles: GeometryFileOption[] = [];
+  @Input() selectedGeometryFile = '';
+  @Input() rootDemoVisible = false;
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
   @Output() loadRootDemo = new EventEmitter<void>();
+  @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
 
   onResetCamera(): void {
     this.resetCamera.emit();
@@ -38,6 +48,14 @@ export class EventDisplayToolbar {
 
   onToggleGeometry(name: string): void {
     this.toggleGeometry.emit(name);
+  }
+
+  onGeometryFileChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const file = this.geometryFiles.find((f) => f.path === select.value);
+    if (file) {
+      this.geometryFileSelected.emit(file);
+    }
   }
 
   onFileInputChange(event: Event): void {

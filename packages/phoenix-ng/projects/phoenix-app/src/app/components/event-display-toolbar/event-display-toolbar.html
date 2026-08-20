@@ -1,6 +1,19 @@
 <div class="toolbar">
   <button type="button" (click)="onResetCamera()">Reset camera</button>
-  <button type="button" (click)="onLoadRootDemo()">Load ROOT demo</button>
+  <button type="button" (click)="onLoadRootDemo()">
+    {{ rootDemoVisible ? 'Hide ROOT demo' : 'Load ROOT demo' }}
+  </button>
+
+  @if (geometryFiles.length) {
+    <label class="geometry-file-select">
+      Detector geometry
+      <select [value]="selectedGeometryFile" (change)="onGeometryFileChange($event)">
+        @for (file of geometryFiles; track file.path) {
+          <option [value]="file.path">{{ file.label }}</option>
+        }
+      </select>
+    </label>
+  }
 
   @for (geometry of geometries; track geometry.name) {
     <label class="geometry-toggle">
