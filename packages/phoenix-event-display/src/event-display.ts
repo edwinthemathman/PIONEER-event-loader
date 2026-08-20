@@ -1,10 +1,10 @@
 import { Group, Object3D } from 'three';
-import { SceneManager } from './managers/three-manager/scene-manager';
-import { RendererManager } from './managers/three-manager/renderer-manager';
-import { ControlsManager } from './managers/three-manager/controls-manager';
-import { SelectionManager } from './managers/three-manager/selection-manager';
-import { ColorManager } from './managers/three-manager/color-manager';
-import { ImportManager, DetectorGeometryDescription } from './managers/three-manager/import-manager';
+import { SceneManager } from './managers/scene-manager';
+import { RendererManager } from './managers/renderer-manager';
+import { ControlsManager } from './managers/controls-manager';
+import { SelectionManager } from './managers/selection-manager';
+import { ColorManager } from './managers/color-manager';
+import { ImportManager, DetectorGeometryDescription } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
 import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
@@ -78,14 +78,62 @@ export class EventDisplay {
         ? this.importManager.importObject(geometry)
         : this.importManager.loadGeometryFromJSON(geometry);
     this.sceneManager.addGeometry(group, name);
+    this.frameScene();
   }
 
-  /** Loads a single event (by key) from a parsed JSON/ROOT source using the given loader. */
-  async loadEvent(rawSource: unknown, eventKey: string, loader: EventDataLoader): Promise<void> {
+  /** Loads a single event (by key) from a parsed JSON/ROOT source using the given loader, returning the resulting group so callers can later toggle its visibility or remove it. */
+  async loadEvent(rawSource: unknown, eventKey: string, loader: EventDataLoader): Promise<Group> {
+    // `loader` is swappable - PhoenixLoader for native JSON, JSRootEventLoader
+    // for .root files - so this method doesn't need to know or care which
+    // source format it's dealing with. Both just hand back a Group of
+    // three.js objects keyed by collection name (e.g. "GenericTracks").
     const group = await loader.buildEventData(rawSource, eventKey, this.colorManager);
+    // Tell StateManager what collections just got added so the UI (e.g. a
+    // sidebar of toggleable layers) can reflect what's actually on screen.
     this.registerCollections(group);
     this.sceneManager.addEventDataGroup(group);
     this.stateManager.setEventData(eventKey);
+    // Refit the camera to include the newly loaded event data - without
+    // this, event data at a different scale/position than wherever the
+    // camera was last pointed (e.g. a freshly uploaded file) would be added
+    // to the scene but never actually appear on screen.
+    this.frameScene();
+    return group;
+  }
+
+  /**
+   * Loads real detector geometry from a ROOT file's TGeoManager (see
+   * ImportManager.loadGeometryFromRoot()). By default replaces any
+   * previously loaded geometry, since this is meant for switching between
+   * detector geometry files rather than layering them; pass `replace:
+   * false` to add alongside what's already there instead.
+   */
+  async loadGeometryFromRoot(
+    source: string | File | ArrayBuffer,
+    name: string,
+    options?: { objectName?: string; replace?: boolean },
+  ): Promise<void> {
+    // All the actual ROOT parsing / jsroot-to-three.js conversion happens
+    // in ImportManager; this method is just the scene bookkeeping around
+    // it - swap out old geometry, add the new geometry, point the camera
+    // at it.
+    const group = await this.importManager.loadGeometryFromRoot(source, options?.objectName);
+    // Default to replacing whatever geometry is already shown, since this
+    // call is meant for switching detector files, not stacking them.
+    // Callers that do want to layer geometry on top pass replace: false.
+    if (options?.replace ?? true) {
+      this.sceneManager.clearGeometry();
+    }
+    this.sceneManager.addGeometry(group, name);
+    // Refit the camera to the new geometry's bounding box - without this,
+    // a differently-sized detector could load off-screen from wherever the
+    // camera was previously pointed.
+    this.frameScene();
+  }
+
+  /** Repositions the camera to frame everything currently loaded (geometry and event data alike). */
+  private frameScene(): void {
+    this.controlsManager.fitToObject(this.sceneManager.getScene());
   }
 
   private registerCollections(eventGroup: Group): void {
@@ -97,8 +145,14 @@ export class EventDisplay {
     this.stateManager.clear();
   }
 
+  /** Reframes the camera on everything currently loaded (falls back to the hardcoded default if nothing is). */
   resetCamera(): void {
-    this.controlsManager.resetCamera();
+    const geometryGroup = this.sceneManager.getGeometryGroup();
+    if (geometryGroup.children.length === 0) {
+      this.controlsManager.resetCamera();
+    } else {
+      this.frameScene();
+    }
   }
 
   getScene() {

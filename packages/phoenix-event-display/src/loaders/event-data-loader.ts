@@ -1,5 +1,5 @@
 import { Group } from 'three';
-import { ColorManager } from '../managers/three-manager/color-manager';
+import { ColorManager } from '../managers/color-manager';
 
 /**
  * Contract every format-specific event data loader implements, so

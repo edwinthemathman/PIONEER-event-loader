@@ -1,5 +1,5 @@
 import { PhoenixLoader } from '../src/loaders/phoenix-loader';
-import { ColorManager } from '../src/managers/three-manager/color-manager';
+import { ColorManager } from '../src/managers/color-manager';
 
 describe('PhoenixLoader', () => {
   const sampleData = {

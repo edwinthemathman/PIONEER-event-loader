@@ -1,3 +1,22 @@
+// Mock jsroot's ROOT-geometry-reading path so this test doesn't need a real
+// .root file or need jsroot's real ESM (which uses import.meta and can't be
+// transpiled to CommonJS for Jest) - see ImportManager.loadGeometryFromRoot().
+const fakeGeoManager = { _typename: 'TGeoManager', fName: 'MyGeo' };
+jest.mock('jsroot/io', () => ({
+  openFile: jest.fn(async () => ({
+    fKeys: [{ fName: 'MyGeo', fClassName: 'TGeoManager', fCycle: 1 }],
+    readObject: jest.fn(async () => fakeGeoManager),
+  })),
+}));
+jest.mock('jsroot/geom', () => ({
+  build: jest.fn(() => {
+    const { Object3D } = require('three');
+    const object = new Object3D();
+    object.add(new Object3D());
+    return object;
+  }),
+}));
+
 import { EventDisplay } from '../src/event-display';
 import { PhoenixLoader } from '../src/loaders/phoenix-loader';
 
@@ -31,6 +50,18 @@ describe('EventDisplay', () => {
 
     expect(eventDisplay.getStateManager().getEventData()).toBe('1/1');
     expect(eventDisplay.getStateManager().getCollections().map((c) => c.name)).toEqual(['GenericTracks']);
+  });
+
+  it('loads real ROOT geometry and replaces prior geometry by default', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    eventDisplay.loadGeometry({ name: 'Old', elements: [] }, 'Old');
+
+    await eventDisplay.loadGeometryFromRoot('fake.root', 'PIONEER');
+
+    const scene = eventDisplay.getScene();
+    const geometryGroup = scene.children.find((child) => child.name === 'Geometries')!;
+    expect(geometryGroup.children).toHaveLength(1);
+    expect(geometryGroup.children[0].name).toBe('PIONEER');
   });
 
   it('clearEvent() empties the event data group and state', async () => {

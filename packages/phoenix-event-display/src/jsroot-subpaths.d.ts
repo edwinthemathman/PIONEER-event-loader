@@ -5,3 +5,4 @@
 // the ambient `declare module 'jsroot/io'` jsroot itself ships for the
 // top-level barrel.
 declare module 'jsroot/io';
+declare module 'jsroot/geom';

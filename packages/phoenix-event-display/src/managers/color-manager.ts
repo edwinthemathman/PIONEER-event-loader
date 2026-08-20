@@ -1,5 +1,5 @@
 import { Color } from 'three';
-import { CollectionType, DEFAULT_COLLECTION_COLORS } from '../../helpers/constants';
+import { CollectionType, DEFAULT_COLLECTION_COLORS } from '../helpers/constants';
 
 /**
  * Central place for default colors per collection type, shared by every

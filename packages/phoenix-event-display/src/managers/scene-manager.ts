@@ -1,5 +1,5 @@
 import { Scene, Group, AmbientLight, DirectionalLight, Object3D } from 'three';
-import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../../helpers/constants';
+import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 
 /**
  * Owns the three.js Scene along with two top-level groups (geometry and event
@@ -44,6 +44,12 @@ export class SceneManager {
   clearEventData(): void {
     while (this.eventData.children.length > 0) {
       this.eventData.remove(this.eventData.children[0]);
+    }
+  }
+
+  clearGeometry(): void {
+    while (this.geometries.children.length > 0) {
+      this.geometries.remove(this.geometries.children[0]);
     }
   }
 

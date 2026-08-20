@@ -1,6 +1,6 @@
 import { Group, Vector3, Color } from 'three';
 import { EventDataLoader } from './event-data-loader';
-import { ColorManager } from '../managers/three-manager/color-manager';
+import { ColorManager } from '../managers/color-manager';
 import { buildTrack, buildHit } from './objects/tracks';
 
 /** A single track instance in the native Phoenix JSON schema. */
@@ -56,6 +56,10 @@ export class PhoenixLoader extends EventDataLoader {
     const eventGroup = new Group();
     eventGroup.name = eventKey;
 
+    // Unlike the ROOT loader, there's no file parsing here at all - the
+    // JSON is already a plain JS object, so this just walks its nested
+    // shape (ObjectType -> CollectionName -> instances) and turns each
+    // instance directly into a three.js object.
     for (const objectType of Object.keys(event)) {
       if (!SUPPORTED_TYPES.has(objectType)) {
         continue;

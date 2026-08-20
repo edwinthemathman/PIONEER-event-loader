@@ -1,4 +1,4 @@
-import { ColorManager } from '../src/managers/three-manager/color-manager';
+import { ColorManager } from '../src/managers/color-manager';
 
 // Mock jsroot's openFile so this test can verify buildEventData()'s
 // TList/TEveTrack/TEvePointSet parsing without needing a real .root file
