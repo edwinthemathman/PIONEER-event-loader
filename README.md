@@ -99,6 +99,62 @@ objects) and `hits` (a list of `TEvePointSet` objects), each carrying a flat
 exactly that structure. It has no fixed run/event numbering, so the whole
 file is treated as one event snapshot.
 
+## ROOT data pipeline
+
+Both kinds of `.root` files this app reads - detector geometry and event
+data - go through the same four stages, even though what's actually being
+parsed/converted differs:
+
+1. **Fetch** - raw bytes over HTTP (or from a browser file picker), via
+   `fetch()`/`arrayBuffer()` in `EventDisplayService`.
+2. **Parse** (`jsroot/io`'s `openFile()`/`readObject()`) - deserializes
+   ROOT's binary format into plain JS objects. One `readObject()` call
+   returns an object's *entire* nested structure at once:
+   - Geometry: a `TGeoManager`'s full placement tree -
+     `fMasterVolume` (`TGeoVolume`) -> `fNodes` (`TObjArray`) ->
+     `TGeoNodeMatrix` entries, each carrying an `fMatrix`
+     (`TGeoHMatrix`, holding `fTranslation`/`fRotationMatrix` - *where* a
+     shape sits) and an `fVolume.fShape` (a `TGeoShape`, e.g.
+     `TGeoCompositeShape` - *what* the shape actually is).
+   - Event data: two flat `TList`s, `tracks` and `hits`, of
+     `TEveTrack`/`TEvePointSet` objects. Each is just an `fN` point count
+     plus a flat `fP` coordinate array (`[x0,y0,z0, x1,y1,z1, ...]`) - no
+     transform, no shape, no hierarchy.
+3. **Convert to three.js**:
+   - Geometry: `jsroot/geom`'s `build()` tessellates each `TGeoShape` into
+     a triangle mesh and converts each node's `fMatrix` into a three.js
+     `position`/`quaternion`. Since jsroot vendors its own three.js
+     internally, `ImportManager.cloneIntoOwnThree()` then rebuilds that
+     whole tree a *second* time using this app's own three.js classes (see
+     "Detector geometry" above for why).
+   - Event data: `JSRootEventLoader.flatPointsToVector3()` decodes each
+     object's `fP`/`fN` into `Vector3[]`; tracks become `TubeGeometry`
+     meshes (`buildTrack()`), while all hit points across every
+     `TEvePointSet` get batched into one shared `THREE.Points` cloud
+     (`buildPointCloud()`) rather than one mesh per point, since a real hit
+     collection can carry hundreds of thousands of points.
+4. **Scene assembly** - both land in the same `THREE.Scene`, under separate
+   top-level `Geometries`/`EventData` groups (`SceneManager`), and
+   `EventDisplay`'s camera-framing step refits the camera to whatever's
+   currently loaded across both groups after every load - without this,
+   freshly-loaded data at a different scale/position than the current
+   camera view would be added to the scene correctly but never actually
+   appear on screen.
+
+Everything else present in a real file but never read by this pipeline -
+ROOT/`TObject`-inherited bookkeeping (`fUniqueID`, `fBits`), navigation and
+validation metadata (`fNumber`, `fNovlp`, `fOverlaps`), display hints
+(`fMarkerColor`, `fLineColor`), and free-text metadata (`fName`, `fTitle`,
+which for a real physics file can encode things like particle momentum) -
+gets fully deserialized by jsroot off disk regardless, since there's no way
+to selectively parse only "the interesting fields" out of ROOT's binary
+format, but is simply never touched by any line of this app's code.
+
+Real numbers, from the bundled files: `assets/geometry/pioneer/default-lyso.root`'s
+`TGeoManager` produces 983 meshes / 198,996 vertices across its `mother`
+volume's node tree; `assets/files/root/tracks_hits.root`'s two `TList`s
+produce 143 track meshes and one ~168k-point hit cloud.
+
 ## Running it
 
 ```bash
