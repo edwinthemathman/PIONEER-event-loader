@@ -4,6 +4,11 @@
   "workspaces": [
     "packages/*"
   ],
+  "scripts": {
+    "dev": "npm run start --workspace=phoenix-ng",
+    "build": "npm run build --workspace=phoenix-ng",
+    "test": "npm test --workspace=phoenix-event-display"
+  },
   "devDependencies": {
     "typescript": "^5.9.0"
   }
