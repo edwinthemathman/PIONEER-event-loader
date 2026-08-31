@@ -155,6 +155,11 @@ export class EventDisplay {
     }
   }
 
+  /** Scrubs event data chronologically - see SceneManager.setEventDataTimeCutoff(). */
+  setEventDataTimeCutoff(cutoff: number | null): void {
+    this.sceneManager.setEventDataTimeCutoff(cutoff);
+  }
+
   getScene() {
     return this.sceneManager.getScene();
   }

@@ -64,6 +64,28 @@ describe('EventDisplay', () => {
     expect(geometryGroup.children[0].name).toBe('PIONEER');
   });
 
+  it('setEventDataTimeCutoff() hides only time-tagged objects past the cutoff', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new PhoenixLoader();
+    const data = {
+      '1/1': {
+        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
+      },
+    };
+    const group = await eventDisplay.loadEvent(data, '1/1', loader);
+    const [track] = group.children[0].children;
+    track.userData['time'] = 5;
+
+    eventDisplay.setEventDataTimeCutoff(3);
+    expect(track.visible).toBe(false);
+
+    eventDisplay.setEventDataTimeCutoff(10);
+    expect(track.visible).toBe(true);
+
+    eventDisplay.setEventDataTimeCutoff(null);
+    expect(track.visible).toBe(true);
+  });
+
   it('clearEvent() empties the event data group and state', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     const loader = new PhoenixLoader();

@@ -64,6 +64,22 @@ export class SceneManager {
     this.geometries.visible = visible;
   }
 
+  /**
+   * Hides event-data objects whose userData.time exceeds cutoff (set by
+   * loaders that carry real timing data, e.g. RntupleEventLoader), so a UI
+   * can scrub through an event chronologically. Objects with no time tag
+   * (including the collection Groups themselves) are left untouched, so
+   * this never fights with a collection's own visibility. `cutoff: null`
+   * means "show everything".
+   */
+  setEventDataTimeCutoff(cutoff: number | null): void {
+    this.eventData.traverse((child) => {
+      if (child.userData['time'] !== undefined) {
+        child.visible = cutoff === null || child.userData['time'] <= cutoff;
+      }
+    });
+  }
+
   getGeometryGroup(): Group {
     return this.geometries;
   }
