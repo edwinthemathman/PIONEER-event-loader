@@ -6,3 +6,5 @@
 // top-level barrel.
 declare module 'jsroot/io';
 declare module 'jsroot/geom';
+declare module 'jsroot/rntuple';
+declare module 'jsroot/tree';

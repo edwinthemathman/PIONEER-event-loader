@@ -8,8 +8,13 @@ import { ColorManager } from '../managers/color-manager';
  * Phoenix's event-data-loader.ts.
  */
 export abstract class EventDataLoader {
-  /** List the available "run/event" keys found in a raw source. */
-  abstract getEventList(rawSource: unknown): string[];
+  /**
+   * List the available "run/event" keys found in a raw source. Synchronous
+   * for in-memory formats (e.g. JSON); async for formats that must stream
+   * data to enumerate events (e.g. RNTuple, which has no synchronous way to
+   * read entry counts/values) - callers should always `await` the result.
+   */
+  abstract getEventList(rawSource: unknown): string[] | Promise<string[]>;
 
   /**
    * Build a THREE.Group for a single event: one sub-group per collection

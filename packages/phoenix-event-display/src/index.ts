@@ -11,5 +11,6 @@ export * from './managers/url-options-manager';
 export * from './loaders/event-data-loader';
 export * from './loaders/phoenix-loader';
 export * from './loaders/jsroot-event-loader';
+export * from './loaders/rntuple-event-loader';
 export * from './loaders/objects/tracks';
 export * from './helpers/constants';
