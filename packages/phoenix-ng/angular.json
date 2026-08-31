@@ -37,6 +37,8 @@
               "tmp",
               "jsdom",
               "canvas",
+              "gl",
+              "node:worker_threads",
               "@resvg/resvg-js",
               "@oneidentity/zstd-js",
               "mathjax"
@@ -77,6 +79,11 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "prebundle": {
+              "exclude": ["jsroot"]
+            }
+          },
           "configurations": {
             "production": {
               "buildTarget": "phoenix-app:build:production"
