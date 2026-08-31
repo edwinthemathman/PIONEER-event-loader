@@ -31,12 +31,16 @@ export class EventDisplayToolbar {
   @Input() geometryFiles: GeometryFileOption[] = [];
   @Input() selectedGeometryFile = '';
   @Input() rootDemoVisible = false;
+  /** Real time range (ns) of the currently loaded event, if its loader reported one (currently only RNTuple data does) - null hides the scrubber. */
+  @Input() timeRange: { min: number; max: number } | null = null;
+  @Input() timeCutoff: number | null = null;
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
   @Output() loadRootDemo = new EventEmitter<void>();
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
+  @Output() timeCutoffChanged = new EventEmitter<number>();
 
   onResetCamera(): void {
     this.resetCamera.emit();
@@ -65,5 +69,10 @@ export class EventDisplayToolbar {
       this.fileSelected.emit(file);
     }
     input.value = '';
+  }
+
+  onTimeCutoffInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.timeCutoffChanged.emit(Number(input.value));
   }
 }

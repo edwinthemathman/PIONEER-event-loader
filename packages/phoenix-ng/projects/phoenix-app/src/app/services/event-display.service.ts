@@ -4,6 +4,8 @@ import {
   EventDisplay,
   PhoenixLoader,
   JSRootEventLoader,
+  RntupleEventLoader,
+  isRNTupleFile,
   DetectorGeometryDescription,
 } from 'phoenix-event-display';
 
@@ -23,6 +25,7 @@ export class EventDisplayService {
   private eventDisplay?: EventDisplay;
   private readonly phoenixLoader = new PhoenixLoader();
   private rootDemoGroup?: Group;
+  private eventTimeRange: { min: number; max: number } | null = null;
 
   init(elementId: string): EventDisplay {
     this.eventDisplay = new EventDisplay({ elementId });
@@ -69,8 +72,9 @@ export class EventDisplayService {
   /** Loads event data already in the native Phoenix JSON schema (e.g. from a user-selected file), replacing whatever event data is currently shown. */
   async loadJsonEvent(json: unknown): Promise<void> {
     this.clearCurrentEvent();
-    const eventKey = this.phoenixLoader.getEventList(json)[0];
+    const [eventKey] = await this.phoenixLoader.getEventList(json);
     await this.getEventDisplay().loadEvent(json, eventKey, this.phoenixLoader);
+    this.eventTimeRange = null;
   }
 
   /**
@@ -87,24 +91,53 @@ export class EventDisplayService {
 
     const loader = new JSRootEventLoader();
     const file = await loader.openRootFile('assets/files/root/tracks_hits.root');
-    const eventKey = loader.getEventList(file).join('+') || 'event';
+    const eventKey = (await loader.getEventList(file)).join('+') || 'event';
     this.rootDemoGroup = await this.getEventDisplay().loadEvent(file, eventKey, loader);
     return true;
   }
 
-  /** Loads any ROOT file (URL or browser File) using the default tracks/hits TList names, replacing whatever event data is currently shown. */
+  /**
+   * Loads any ROOT file (URL or browser File), replacing whatever event
+   * data is currently shown. The old TList/TEveTrack demo format and real
+   * PIONEER RNTuple data both use the ".root" extension, so the file is
+   * opened once and inspected to pick the right loader - see
+   * isRNTupleFile(). RNTuple files hold many real events per file, unlike
+   * the old format's single synthetic snapshot; there's no event-selector
+   * UI yet, so this defaults to the first one.
+   */
   async loadRootFile(source: string | File): Promise<void> {
     this.clearCurrentEvent();
-    const loader = new JSRootEventLoader();
-    const file = await loader.openRootFile(source);
-    const eventKey = loader.getEventList(file).join('+') || 'event';
-    await this.getEventDisplay().loadEvent(file, eventKey, loader);
+    const probeLoader = new JSRootEventLoader();
+    const file = await probeLoader.openRootFile(source);
+
+    if (isRNTupleFile(file)) {
+      const loader = new RntupleEventLoader();
+      const [eventKey] = await loader.getEventList(file);
+      const group = await this.getEventDisplay().loadEvent(file, eventKey, loader);
+      this.eventTimeRange = (group.userData['timeRange'] as { min: number; max: number } | undefined) ?? null;
+      return;
+    }
+
+    const eventKey = (await probeLoader.getEventList(file)).join('+') || 'event';
+    await this.getEventDisplay().loadEvent(file, eventKey, probeLoader);
+    this.eventTimeRange = null;
+  }
+
+  /** The loaded event's real time range, if the loader that built it reported one (currently only RntupleEventLoader does) - null otherwise. */
+  getEventTimeRange(): { min: number; max: number } | null {
+    return this.eventTimeRange;
+  }
+
+  /** Scrubs the currently loaded event data chronologically - see EventDisplay.setEventDataTimeCutoff(). */
+  setEventTimeCutoff(cutoff: number | null): void {
+    this.getEventDisplay().setEventDataTimeCutoff(cutoff);
   }
 
   /** Clears all currently loaded event data, including the ROOT demo overlay if toggled on (its stale group reference would otherwise linger after being removed from the scene). */
   private clearCurrentEvent(): void {
     this.getEventDisplay().clearEvent();
     this.rootDemoGroup = undefined;
+    this.eventTimeRange = null;
   }
 
   resetCamera(): void {

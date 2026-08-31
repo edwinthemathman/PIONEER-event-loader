@@ -30,4 +30,18 @@
     Load event file
     <input type="file" accept=".json,.root" (change)="onFileInputChange($event)" />
   </label>
+
+  @if (timeRange) {
+    <label class="time-scrubber">
+      Time cutoff ({{ timeCutoff }} ns)
+      <input
+        type="range"
+        [min]="timeRange.min"
+        [max]="timeRange.max"
+        [step]="(timeRange.max - timeRange.min) / 200"
+        [value]="timeCutoff"
+        (input)="onTimeCutoffInput($event)"
+      />
+    </label>
+  }
 </div>

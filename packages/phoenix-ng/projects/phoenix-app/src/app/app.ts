@@ -17,6 +17,8 @@ export class App implements AfterViewInit {
   protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
   protected readonly selectedGeometryFile = signal(PROCEDURAL_GEOMETRY_PATH);
   protected readonly rootDemoVisible = signal(false);
+  protected readonly eventTimeRange = signal<{ min: number; max: number } | null>(null);
+  protected readonly eventTimeCutoff = signal<number | null>(null);
 
   constructor(private readonly eventDisplayService: EventDisplayService) {}
 
@@ -81,9 +83,23 @@ export class App implements AfterViewInit {
     // loadRootFile/loadJsonEvent both clear any previously loaded event data,
     // including the ROOT demo overlay, so reset the toggle button to match.
     this.rootDemoVisible.set(false);
+
+    // Only real RNTuple data (loaded via loadRootFile) reports a time range;
+    // this hides the scrubber for JSON/old-format ROOT loads.
+    const timeRange = this.eventDisplayService.getEventTimeRange();
+    this.eventTimeRange.set(timeRange);
+    // Default to the range's max - the event is fully visible on load, and
+    // the user scrubs backward to inspect earlier-only hits, rather than
+    // starting from an empty scene.
+    this.eventTimeCutoff.set(timeRange?.max ?? null);
   }
 
   async onLoadRootDemo(): Promise<void> {
     this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
+  }
+
+  onTimeCutoffChanged(value: number): void {
+    this.eventTimeCutoff.set(value);
+    this.eventDisplayService.setEventTimeCutoff(value);
   }
 }

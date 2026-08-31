@@ -5,9 +5,12 @@
   [geometryFiles]="geometryFiles()"
   [selectedGeometryFile]="selectedGeometryFile()"
   [rootDemoVisible]="rootDemoVisible()"
+  [timeRange]="eventTimeRange()"
+  [timeCutoff]="eventTimeCutoff()"
   (resetCamera)="onResetCamera()"
   (toggleGeometry)="onToggleGeometry($event)"
   (fileSelected)="onFileSelected($event)"
   (loadRootDemo)="onLoadRootDemo()"
   (geometryFileSelected)="onGeometryFileSelected($event)"
+  (timeCutoffChanged)="onTimeCutoffChanged($event)"
 ></lib-event-display-toolbar>
