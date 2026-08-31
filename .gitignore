@@ -3,3 +3,5 @@ dist/
 .angular/
 *.log
 .DS_Store
+main.zip
+simulation output.zip
