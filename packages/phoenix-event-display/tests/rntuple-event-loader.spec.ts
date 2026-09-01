@@ -67,7 +67,7 @@ jest.mock('jsroot/tree', () => ({
   },
 }));
 
-import { RntupleEventLoader } from '../src/loaders/rntuple-event-loader';
+import { RntupleEventLoader, PDGID_COLORS } from '../src/loaders/rntuple-event-loader';
 
 describe('RntupleEventLoader', () => {
   // buildEventData() re-reads the tuple via readObject('sim;1'), so the fake
@@ -93,13 +93,14 @@ describe('RntupleEventLoader', () => {
     expect(trackerGroup.children).toHaveLength(2);
   });
 
-  it('tags each track with its hit time and reports the event time range', async () => {
+  it('tags each track with its hit time/pdgid and reports the event time range', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
     const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
 
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     expect(trackerGroup.children.map((t) => t.userData['time'])).toEqual([5, 9]);
+    expect(trackerGroup.children.map((t) => t.userData['pdgid'])).toEqual([-11, -13]);
     expect(group.userData['timeRange']).toEqual({ min: 5, max: 9 });
   });
 
@@ -110,7 +111,11 @@ describe('RntupleEventLoader', () => {
 
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     const [positron, muon] = trackerGroup.children as any[];
-    expect(positron.material.color.getHexString()).toBe('27f55e');
+    expect(positron.material.color.getHexString()).toBe('ff5c8a');
     expect(muon.material.color.getHexString()).toBe('2754f5');
+    // PDGID_COLORS is exported for UI code (e.g. a species legend) to reuse
+    // the exact same swatch colors rather than duplicating this table.
+    expect(PDGID_COLORS[-11]).toBe('#ff5c8a');
+    expect(PDGID_COLORS[-13]).toBe('#2754f5');
   });
 });

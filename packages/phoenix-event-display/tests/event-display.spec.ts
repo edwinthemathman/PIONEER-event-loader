@@ -86,6 +86,22 @@ describe('EventDisplay', () => {
     expect(track.visible).toBe(true);
   });
 
+  it('getEventDataTimeSeries() collects time/pdgid from every tagged object', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new PhoenixLoader();
+    const data = {
+      '1/1': {
+        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
+      },
+    };
+    const group = await eventDisplay.loadEvent(data, '1/1', loader);
+    const [track] = group.children[0].children;
+    track.userData['time'] = 7;
+    track.userData['pdgid'] = 11;
+
+    expect(eventDisplay.getEventDataTimeSeries()).toEqual([{ time: 7, pdgid: 11 }]);
+  });
+
   it('clearEvent() empties the event data group and state', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     const loader = new PhoenixLoader();

@@ -80,6 +80,21 @@ export class SceneManager {
     });
   }
 
+  /**
+   * Every time-tagged event-data object's time (and, when the loader set
+   * one, its pdgid) - e.g. for a UI to draw a hit-time histogram or a
+   * per-species breakdown alongside setEventDataTimeCutoff()'s scrubber.
+   */
+  getEventDataTimeSeries(): { time: number; pdgid?: number }[] {
+    const series: { time: number; pdgid?: number }[] = [];
+    this.eventData.traverse((child) => {
+      if (child.userData['time'] !== undefined) {
+        series.push({ time: child.userData['time'], pdgid: child.userData['pdgid'] });
+      }
+    });
+    return series;
+  }
+
   getGeometryGroup(): Group {
     return this.geometries;
   }

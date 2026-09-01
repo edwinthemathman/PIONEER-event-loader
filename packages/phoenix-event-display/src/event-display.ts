@@ -160,6 +160,11 @@ export class EventDisplay {
     this.sceneManager.setEventDataTimeCutoff(cutoff);
   }
 
+  /** See SceneManager.getEventDataTimeSeries(). */
+  getEventDataTimeSeries(): { time: number; pdgid?: number }[] {
+    return this.sceneManager.getEventDataTimeSeries();
+  }
+
   getScene() {
     return this.sceneManager.getScene();
   }

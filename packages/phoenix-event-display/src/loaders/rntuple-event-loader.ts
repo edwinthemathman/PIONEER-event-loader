@@ -63,13 +63,16 @@ interface PIMCTracker {
 // reference notebook, packages/phoenix-pioneer/alter-geometry-for-display/
 // alter-geometry-for-display.ipynb). Anything else falls back to the
 // collection's default color.
-const PDGID_COLORS: Record<number, string> = {
+export const PDGID_COLORS: Record<number, string> = {
   211: '#f54927',
   '-211': '#f54927',
   13: '#2754f5',
   '-13': '#2754f5',
+  // Electron/positron get distinct colors (not just a shared "electron
+  // family" green) since charge sign is exactly what a viewer needs to
+  // read at a glance in a species legend or a mixed e-/e+ shower.
   11: '#27f55e',
-  '-11': '#27f55e',
+  '-11': '#ff5c8a',
   22: '#ffee55',
 };
 
@@ -205,6 +208,7 @@ export class RntupleEventLoader extends EventDataLoader {
       const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
       const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor));
       track.userData['time'] = hit.time;
+      track.userData['pdgid'] = hit.pdgid;
       collectionGroup.add(track);
       minTime = Math.min(minTime, hit.time);
       maxTime = Math.max(maxTime, hit.time);
