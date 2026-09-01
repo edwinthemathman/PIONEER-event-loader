@@ -7,6 +7,7 @@ import {
   RntupleEventLoader,
   isRNTupleFile,
   DetectorGeometryDescription,
+  HoverCallback,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -221,5 +222,9 @@ export class EventDisplayService {
 
   setGeometryVisibility(name: string, visible: boolean): void {
     this.getEventDisplay().sceneManager.setGeometryVisibility(name, visible);
+  }
+
+  onHover(callback: HoverCallback): void {
+    this.getEventDisplay().onHover(callback);
   }
 }

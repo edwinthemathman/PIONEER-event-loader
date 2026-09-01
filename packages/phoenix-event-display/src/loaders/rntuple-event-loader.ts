@@ -11,7 +11,7 @@ import { readHeaderFooter, rntupleProcess } from 'jsroot/rntuple';
 import { TSelector } from 'jsroot/tree';
 import { EventDataLoader } from './event-data-loader';
 import { ColorManager } from '../managers/color-manager';
-import { buildTrack } from './objects/tracks';
+import { buildTrack, buildHit } from './objects/tracks';
 
 interface RootFieldDescriptor {
   fieldName: string;
@@ -98,6 +98,34 @@ interface PIMCAtar {
 // geometry), which would render every hit as an indistinct blob.
 const ATAR_HIT_RADIUS = 0.15;
 
+/**
+ * MC-truth calo hit data (PIONEER's PIMCCalo class,
+ * main/shared/MonteCarlo/include/PIMCCalo.hh). Unlike PIMCTracker/PIMCAtar,
+ * this is written to the RNTuple as a single struct field
+ * (`MakeField<PIMCCalo>("calo")`, not `RVec<PIMCCalo>`), and internally it's
+ * struct-of-arrays - one array entry per calo "shower" (one shower per
+ * particle entering a calo volume, not per step), rather than an array of
+ * per-hit objects. Positions are stored as spherical (rad/theta/phi) rather
+ * than Cartesian, in the same global Geant4-frame convention as
+ * tracker/atar (see PICaloHit::AddStep, which builds them straight from
+ * G4Step positions via G4ThreeVector's mag()/theta()/phi()). Each shower has
+ * both a first-conversion-point (rad/theta/phi/time) and an energy-weighted
+ * centroid (av_rad/av_theta/av_phi/av_time); the centroid is used for
+ * rendering since it better represents where the shower as a whole landed.
+ */
+interface PIMCCaloRaw {
+  pdgid: number[];
+  av_rad: number[];
+  av_theta: number[];
+  av_phi: number[];
+  av_time: number[];
+}
+
+// Calo showers are rendered as point markers (buildHit()), not lines - a
+// value tuned to be visible without swamping the tracker/atar geometry it
+// sits alongside.
+const CALO_HIT_SIZE = 4;
+
 // Rough PDGID -> color mapping for the particles that actually show up in
 // PIONEER's Michel/pienu samples (matches the color choices used in the
 // reference notebook, packages/phoenix-pioneer/alter-geometry-for-display/
@@ -139,15 +167,17 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  * the array" call for RNTuple the way TList.arr is for JSRootEventLoader's
  * old-style demo files).
  *
- * Renders the "tracker" and "atar" collections (RVec<PIMCTracker>/
- * RVec<PIMCAtar>) as two sibling groups. The real bundled files don't
- * actually contain a "track" field despite main.zip's current C++ source
- * writing one (checked directly against the files' own field tree - either
- * they were produced by a different build or it's conditionally written).
- * Both tracker and atar hit coordinates are global (see PIMCAtar's doc
- * comment above for why atar needed real verification, not just trusting
- * PIONEER's own C++ header comment) - no PIGeoHeader geometry lookup is
- * needed to place either.
+ * Renders the "tracker", "atar", and "calo" collections
+ * (RVec<PIMCTracker>/RVec<PIMCAtar>/PIMCCalo) as three sibling groups. The
+ * real bundled files don't actually contain a "track" field despite
+ * main.zip's current C++ source writing one (checked directly against the
+ * files' own field tree - either they were produced by a different build or
+ * it's conditionally written). Tracker and atar hit coordinates are global
+ * (see PIMCAtar's doc comment above for why atar needed real verification,
+ * not just trusting PIONEER's own C++ header comment); calo hit coordinates
+ * are also global, just spherical rather than Cartesian (see PIMCCaloRaw's
+ * doc comment) - no PIGeoHeader geometry lookup is needed to place any of
+ * the three.
  */
 export class RntupleEventLoader extends EventDataLoader {
   private readonly entryIndexByKey = new Map<string, number>();
@@ -232,13 +262,20 @@ export class RntupleEventLoader extends EventDataLoader {
     const restore = RntupleEventLoader.patchAllRVecs(tuple.builder!.fieldDescriptors);
     let trackerHits: PIMCTracker[] = [];
     let atarHits: PIMCAtar[] = [];
+    // "calo" is a plain struct field (MakeField<PIMCCalo>), not RVec<T> like
+    // tracker/atar, so it isn't touched by patchAllRVecs() above - its
+    // std::vector members are already a type jsroot's RNTuple reader
+    // natively decodes into per-entry arrays.
+    let caloRaw: PIMCCaloRaw | undefined;
     try {
       const selector = new TSelector();
       selector.addBranch('tracker', 'tracker');
       selector.addBranch('atar', 'atar');
+      selector.addBranch('calo', 'calo');
       selector.Process = function () {
         trackerHits = this.tgtobj.tracker as PIMCTracker[];
         atarHits = this.tgtobj.atar as PIMCAtar[];
+        caloRaw = this.tgtobj.calo as PIMCCaloRaw;
       };
       await rntupleProcess(tuple, selector, { firstentry: entry, numentries: 1 });
     } finally {
@@ -282,7 +319,42 @@ export class RntupleEventLoader extends EventDataLoader {
     addCollection('RNTupleTracker', trackerHits);
     addCollection('RNTupleAtar', atarHits, ATAR_HIT_RADIUS);
 
-    if (trackerHits.length > 0 || atarHits.length > 0) {
+    // Calo showers are single points (spherical av_rad/av_theta/av_phi), not
+    // line segments, so they get their own builder using buildHit() instead
+    // of addCollection()'s buildTrack() path.
+    const caloShowerCount = caloRaw?.pdgid.length ?? 0;
+    if (caloRaw && caloShowerCount > 0) {
+      const collectionGroup = new Group();
+      collectionGroup.name = 'RNTupleCalo';
+      let collectionMinTime = Infinity;
+      let collectionMaxTime = -Infinity;
+
+      for (let i = 0; i < caloShowerCount; i++) {
+        const r = caloRaw.av_rad[i];
+        const theta = caloRaw.av_theta[i];
+        const phi = caloRaw.av_phi[i];
+        const position = new Vector3(
+          r * Math.sin(theta) * Math.cos(phi),
+          r * Math.sin(theta) * Math.sin(phi),
+          r * Math.cos(theta),
+        );
+        const time = caloRaw.av_time[i];
+        const pdgid = caloRaw.pdgid[i];
+        const hit = buildHit(position, colorForPdgId(pdgid, fallbackColor), CALO_HIT_SIZE);
+        hit.userData['time'] = time;
+        hit.userData['pdgid'] = pdgid;
+        collectionGroup.add(hit);
+        collectionMinTime = Math.min(collectionMinTime, time);
+        collectionMaxTime = Math.max(collectionMaxTime, time);
+        minTime = Math.min(minTime, time);
+        maxTime = Math.max(maxTime, time);
+      }
+
+      collectionGroup.userData['timeRange'] = { min: collectionMinTime, max: collectionMaxTime };
+      eventGroup.add(collectionGroup);
+    }
+
+    if (trackerHits.length > 0 || atarHits.length > 0 || caloShowerCount > 0) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
     }
 

@@ -1,6 +1,18 @@
 <div id="event-display" class="event-display"></div>
 <div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release</div>
 
+@if (hoveredParticle(); as info) {
+  <div class="particle-tooltip" [style.left.px]="hoverPosition().x + 12" [style.top.px]="hoverPosition().y + 12">
+    <div class="particle-tooltip-subsystem">{{ info.label }}</div>
+    @if (info.particleLabel) {
+      <div>{{ info.particleLabel }}</div>
+    }
+    @if (info.time !== undefined) {
+      <div>{{ info.time }} ns</div>
+    }
+  </div>
+}
+
 <lib-event-display-toolbar
   [geometries]="geometries()"
   [geometryFiles]="geometryFiles()"

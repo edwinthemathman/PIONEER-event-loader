@@ -2,7 +2,7 @@ import { Group, Object3D } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
-import { SelectionManager } from './managers/selection-manager';
+import { SelectionManager, HoverCallback } from './managers/selection-manager';
 import { ColorManager } from './managers/color-manager';
 import { ImportManager, DetectorGeometryDescription } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
@@ -171,5 +171,10 @@ export class EventDisplay {
 
   getStateManager(): StateManager {
     return this.stateManager;
+  }
+
+  /** Registers a callback fired on every hover move/leave over geometry or event data - see SelectionManager.onHover(). */
+  onHover(callback: HoverCallback): void {
+    this.selectionManager.onHover(callback);
   }
 }

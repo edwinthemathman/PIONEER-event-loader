@@ -15,3 +15,4 @@ export * from './loaders/jsroot-event-loader';
 export * from './loaders/rntuple-event-loader';
 export * from './loaders/objects/tracks';
 export * from './helpers/constants';
+export * from './helpers/hover-info';

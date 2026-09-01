@@ -29,6 +29,18 @@ const FAKE_ENTRIES = [
       { pxlID: 100000, pdgid: 211, trackID: 1, edep: 0.05, time: 0.1, dt: 0.01, x0: 0, y0: 0, z0: 0, x1: 0.2, y1: 0, z1: 0 },
       { pxlID: 100001, pdgid: -11, trackID: 3, edep: 0.02, time: 0.4, dt: 0.01, x0: 0.2, y0: 0, z0: 0, x1: 0.4, y1: 0, z1: 0 },
     ],
+    // Struct-of-arrays, not an array of per-hit objects - mirrors how
+    // PIMCCalo is actually written (a single MakeField<PIMCCalo>, not
+    // RVec<PIMCCalo> like tracker/atar). Times deliberately span wider than
+    // both tracker (5-9) and atar (0.1-0.4) to prove calo is folded into the
+    // combined event time range too, not just its own collection's.
+    calo: {
+      pdgid: [22, -11],
+      av_rad: [10, 20],
+      av_theta: [Math.PI / 2, Math.PI / 2],
+      av_phi: [0, Math.PI / 2],
+      av_time: [0.05, 12],
+    },
   },
 ];
 
@@ -124,17 +136,44 @@ describe('RntupleEventLoader', () => {
     expect(atarGroup.userData['timeRange']).toEqual({ min: 0.1, max: 0.4 });
   });
 
-  it('reports the event time range across both tracker and atar hits combined', async () => {
+  it('reports the event time range across tracker, atar, and calo hits combined', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
     const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
 
-    // Tracker hits alone span 5-9; atar hits alone span 0.1-0.4. The
-    // combined event range must cover both ends - this is the one thing a
-    // naive per-collection-only implementation could get wrong, and it's
-    // exactly what makes the real pion/muon timescale gap visible to the
-    // time scrubber and activity-scaled playback.
-    expect(group.userData['timeRange']).toEqual({ min: 0.1, max: 9 });
+    // Tracker hits alone span 5-9; atar hits alone span 0.1-0.4; calo hits
+    // alone span 0.05-12. The combined event range must cover all three -
+    // this is the one thing a naive per-collection-only implementation
+    // could get wrong, and it's exactly what makes the real pion/muon
+    // timescale gap visible to the time scrubber and activity-scaled
+    // playback.
+    expect(group.userData['timeRange']).toEqual({ min: 0.05, max: 12 });
+  });
+
+  it('builds a RNTupleCalo group with one hit marker per calo shower, converting spherical to Cartesian', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    const caloGroup = group.children.find((child) => child.name === 'RNTupleCalo')!;
+    expect(caloGroup.children).toHaveLength(2);
+
+    const [gamma, positron] = caloGroup.children as any[];
+    // rad=10, theta=phi=pi/2 -> (10*sin(pi/2)*cos(0), 10*sin(pi/2)*sin(0), 10*cos(pi/2)) = (10, 0, 0)
+    expect(gamma.position.x).toBeCloseTo(10);
+    expect(gamma.position.y).toBeCloseTo(0);
+    expect(gamma.position.z).toBeCloseTo(0);
+    expect(gamma.userData['time']).toBe(0.05);
+    expect(gamma.userData['pdgid']).toBe(22);
+
+    // rad=20, theta=phi=pi/2 -> (20*sin(pi/2)*cos(pi/2), 20*sin(pi/2)*sin(pi/2), 20*cos(pi/2)) = (0, 20, 0)
+    expect(positron.position.x).toBeCloseTo(0);
+    expect(positron.position.y).toBeCloseTo(20);
+    expect(positron.position.z).toBeCloseTo(0);
+    expect(positron.userData['time']).toBe(12);
+    expect(positron.userData['pdgid']).toBe(-11);
+
+    expect(caloGroup.userData['timeRange']).toEqual({ min: 0.05, max: 12 });
   });
 
   it('colors tracks by pdgid', async () => {

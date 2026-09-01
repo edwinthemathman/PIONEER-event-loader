@@ -1,5 +1,5 @@
 import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
-import { PDGID_COLORS } from 'phoenix-event-display';
+import { PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
   GeometryFileOption,
@@ -25,6 +25,13 @@ const PDGID_LABELS: Record<number, string> = {
 };
 
 const PLAYBACK_DURATION_MS = 6000;
+
+/** What the hover tooltip shows for whatever's currently under the cursor. */
+interface HoveredParticle {
+  label: string;
+  particleLabel?: string;
+  time?: number;
+}
 
 function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff: number | null): SpeciesCount[] {
   const byPdgid = new Map<number, { visible: number; total: number }>();
@@ -84,6 +91,8 @@ export class App implements AfterViewInit, OnDestroy {
   // *count* of hits, so a burst of hundreds of hits actually plays out
   // visibly and a long quiet gap gets skipped through quickly.
   protected readonly activityScaledPlayback = signal(false);
+  protected readonly hoveredParticle = signal<HoveredParticle | null>(null);
+  protected readonly hoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -94,6 +103,19 @@ export class App implements AfterViewInit, OnDestroy {
 
   async ngAfterViewInit(): Promise<void> {
     this.eventDisplayService.init('event-display');
+    this.eventDisplayService.onHover(({ object, clientX, clientY }) => {
+      const info = object ? resolveHoverInfo(object) : null;
+      if (!info) {
+        this.hoveredParticle.set(null);
+        return;
+      }
+      this.hoveredParticle.set({
+        label: info.label,
+        particleLabel: info.pdgid !== undefined ? (PDGID_LABELS[info.pdgid] ?? String(info.pdgid)) : undefined,
+        time: info.time,
+      });
+      this.hoverPosition.set({ x: clientX, y: clientY });
+    });
 
     const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
     this.geometryFiles.set([
