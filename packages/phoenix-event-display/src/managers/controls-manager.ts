@@ -1,13 +1,16 @@
 import { Box3, Object3D, PerspectiveCamera, Vector3 } from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { FreeCameraControls } from './free-camera-controls';
 import { DEFAULT_CAMERA } from '../helpers/constants';
 
 /**
- * Owns the camera and its OrbitControls. Mirrors Phoenix's controls-manager.
+ * Owns the camera and its controls. Uses a sandbox-game-style freecam
+ * (FreeCameraControls) rather than an orbit camera: click-to-look-around +
+ * WASD-to-fly, so any part of a large detector can be inspected up close
+ * instead of being locked to a fixed pivot's orbit radius.
  */
 export class ControlsManager {
   private readonly camera: PerspectiveCamera;
-  private controls?: OrbitControls;
+  private controls?: FreeCameraControls;
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(
@@ -20,16 +23,14 @@ export class ControlsManager {
   }
 
   init(domElement: HTMLElement): void {
-    this.controls = new OrbitControls(this.camera, domElement);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.08;
+    this.controls = new FreeCameraControls(this.camera, domElement);
   }
 
   getCamera(): PerspectiveCamera {
     return this.camera;
   }
 
-  getControls(): OrbitControls | undefined {
+  getControls(): FreeCameraControls | undefined {
     return this.controls;
   }
 
@@ -46,8 +47,6 @@ export class ControlsManager {
     const [x, y, z] = DEFAULT_CAMERA.position;
     this.camera.position.set(x, y, z);
     this.camera.lookAt(0, 0, 0);
-    this.controls?.target.set(0, 0, 0);
-    this.controls?.update();
   }
 
   /**
@@ -55,7 +54,8 @@ export class ControlsManager {
    * geometries at very different physical scales (e.g. a ~600-unit
    * procedural detector vs. a real ~75-unit ROOT detector geometry) still
    * looks reasonable instead of leaving the camera at a fixed distance
-   * tuned for whichever geometry loaded first.
+   * tuned for whichever geometry loaded first. Also rescales the freecam's
+   * fly speed to match, so flying feels reasonable at either scale.
    */
   fitToObject(object: Object3D, paddingFactor = 1.8): void {
     const box = new Box3().setFromObject(object);
@@ -76,8 +76,7 @@ export class ControlsManager {
     this.camera.lookAt(center);
 
     if (this.controls) {
-      this.controls.target.copy(center);
-      this.controls.update();
+      this.controls.moveSpeed = radius * 0.6;
     }
   }
 }

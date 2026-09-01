@@ -1,6 +1,7 @@
 export * from './event-display';
 export * from './managers/color-manager';
 export * from './managers/controls-manager';
+export * from './managers/free-camera-controls';
 export * from './managers/import-manager';
 export * from './managers/loading-manager';
 export * from './managers/renderer-manager';
