@@ -42,9 +42,9 @@ interface PIMCInfo {
 
 /**
  * MC-truth tracker hit (subset of PIONEER's PIMCTracker class, from the
- * real project's main/shared/MonteCarlo/include/PIMCTracker.hh). Unlike
- * PIMCAtar, these x0/y0/z0 -> x1/y1/z1 coordinates are already global, so
- * no detector-geometry lookup is needed to place them in the scene.
+ * real project's main/shared/MonteCarlo/include/PIMCTracker.hh). The
+ * x0/y0/z0 -> x1/y1/z1 coordinates are global Geant4 world-frame positions
+ * (mm), so no detector-geometry lookup is needed to place them in the scene.
  */
 interface PIMCTracker {
   pdgid: number;
@@ -57,6 +57,46 @@ interface PIMCTracker {
   y1: number;
   z1: number;
 }
+
+/**
+ * MC-truth ATAR (Active Target) hit (subset of PIONEER's PIMCAtar class,
+ * main/shared/MonteCarlo/include/PIMCAtar.hh). That header's own doc
+ * comment claims x0/y0/z0 -> x1/y1/z1 are "relative to strip centre" - this
+ * is stale documentation, not current behavior. Git history in that
+ * MonteCarlo source shows the comment was added in commit bb538cfa
+ * (2023-02-01), when the code did transform hits into local strip
+ * coordinates; a later commit, f32a7e3 ("Switch from local to global
+ * position in ATAR hits", 2023-09-14), changed PIAtarSD::ProcessHits to
+ * record raw Geant4 *global* step positions instead, gated by a private
+ * fTransformToLocal flag that's hardcoded false in the constructor with no
+ * setter anywhere in the codebase - so the local-transform branch can never
+ * run. The doc comment was never updated to match. Confirmed empirically
+ * too: real hits dumped from pienu_sim.root show z0 climbing smoothly and
+ * monotonically across dozens of different pxlIDs spanning many detector
+ * layers - impossible for strip-relative coordinates, which would reset to
+ * ~0 every time the strip changes. So: same as PIMCTracker, these are
+ * global-frame positions in mm, plottable directly with no pxlID/PIGeoHeader
+ * lookup needed.
+ */
+interface PIMCAtar {
+  pxlID: number;
+  pdgid: number;
+  trackID: number;
+  edep: number;
+  time: number;
+  dt: number;
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+}
+
+// ATAR hits are steps within one 0.2mm-pitch strip - much smaller than
+// buildTrack()'s default radius (tuned for tracker-scale detector
+// geometry), which would render every hit as an indistinct blob.
+const ATAR_HIT_RADIUS = 0.15;
 
 // Rough PDGID -> color mapping for the particles that actually show up in
 // PIONEER's Michel/pienu samples (matches the color choices used in the
@@ -99,12 +139,15 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  * the array" call for RNTuple the way TList.arr is for JSRootEventLoader's
  * old-style demo files).
  *
- * Renders only the "tracker" collection (RVec<PIMCTracker>) for now: the
- * real bundled files don't actually contain a "track" field despite
- * main.zip's current C++ source writing one (checked directly against the
- * files' own field tree - either they were produced by a different build or
- * it's conditionally written), and "atar" hits are strip-relative, needing
- * a PIGeoHeader geometry lookup this app doesn't implement yet.
+ * Renders the "tracker" and "atar" collections (RVec<PIMCTracker>/
+ * RVec<PIMCAtar>) as two sibling groups. The real bundled files don't
+ * actually contain a "track" field despite main.zip's current C++ source
+ * writing one (checked directly against the files' own field tree - either
+ * they were produced by a different build or it's conditionally written).
+ * Both tracker and atar hit coordinates are global (see PIMCAtar's doc
+ * comment above for why atar needed real verification, not just trusting
+ * PIONEER's own C++ header comment) - no PIGeoHeader geometry lookup is
+ * needed to place either.
  */
 export class RntupleEventLoader extends EventDataLoader {
   private readonly entryIndexByKey = new Map<string, number>();
@@ -123,35 +166,17 @@ export class RntupleEventLoader extends EventDataLoader {
    * addBranch()/rntupleProcess() silently returns just a single number (the
    * field's own offset column), not the per-entry array.
    *
-   * The fix: relabel the field's typeName in place (must mutate the actual
-   * descriptor object in fieldDescriptors, not a clone - findColumns()/
-   * findChildFields() key off object identity within that array) so
-   * addFieldReading()'s existing, already-correct std::vector handling
-   * applies. Verified against real michel_sim.root/pienu_sim.root data
-   * (30 entries, crossing cluster boundaries, zero errors).
-   */
-  private static patchRVecAsVector(fieldDescriptors: RootFieldDescriptor[], fieldName: string): () => void {
-    const index = fieldDescriptors.findIndex((field, i) => field.parentFieldId === i && field.fieldName === fieldName);
-    if (index < 0) {
-      return () => {};
-    }
-    const field = fieldDescriptors[index];
-    const original = field.typeName;
-    if (original.startsWith('ROOT::VecOps::RVec<')) {
-      field.typeName = `std::vector<${original.slice('ROOT::VecOps::RVec<'.length, -1)}>`;
-    }
-    return () => {
-      field.typeName = original;
-    };
-  }
-
-  /**
-   * Same fix as patchRVecAsVector(), applied to every RVec field in the
-   * tuple at once rather than one named field - inspectEvent() reads every
-   * top-level field generically (it doesn't know their names ahead of time
-   * the way buildEventData() knows to ask for "tracker"), so every
-   * collection needs the same relabeling before rntupleProcess() can decode
-   * any of them as per-entry arrays.
+   * The fix: relabel every RVec field's typeName in place (must mutate the
+   * actual descriptor objects in fieldDescriptors, not clones -
+   * findColumns()/findChildFields() key off object identity within that
+   * array) so addFieldReading()'s existing, already-correct std::vector
+   * handling applies. Patching every RVec field unconditionally (rather
+   * than just the one(s) actually being read) is harmless - fields nobody
+   * calls addBranch() on are simply never decoded - and keeps this usable
+   * generically by both buildEventData() (which knows its field names
+   * upfront) and inspectEvent() (which doesn't). Verified against real
+   * michel_sim.root/pienu_sim.root data (30 entries, crossing cluster
+   * boundaries, zero errors).
    */
   private static patchAllRVecs(fieldDescriptors: RootFieldDescriptor[]): () => void {
     const restores: Array<() => void> = [];
@@ -204,44 +229,63 @@ export class RntupleEventLoader extends EventDataLoader {
       throw new Error(`No event found for key "${eventKey}" (call getEventList() first)`);
     }
 
-    const restoreTracker = RntupleEventLoader.patchRVecAsVector(tuple.builder!.fieldDescriptors, 'tracker');
-    let hits: PIMCTracker[] = [];
+    const restore = RntupleEventLoader.patchAllRVecs(tuple.builder!.fieldDescriptors);
+    let trackerHits: PIMCTracker[] = [];
+    let atarHits: PIMCAtar[] = [];
     try {
       const selector = new TSelector();
       selector.addBranch('tracker', 'tracker');
+      selector.addBranch('atar', 'atar');
       selector.Process = function () {
-        hits = this.tgtobj.tracker as PIMCTracker[];
+        trackerHits = this.tgtobj.tracker as PIMCTracker[];
+        atarHits = this.tgtobj.atar as PIMCAtar[];
       };
       await rntupleProcess(tuple, selector, { firstentry: entry, numentries: 1 });
     } finally {
-      restoreTracker();
+      restore();
     }
 
     const eventGroup = new Group();
     eventGroup.name = eventKey;
-
-    const collectionGroup = new Group();
-    collectionGroup.name = 'RNTupleTracker';
     const fallbackColor = colorManager.getColorForType('Tracks');
     let minTime = Infinity;
     let maxTime = -Infinity;
 
-    for (const hit of hits) {
-      const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
-      const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor));
-      track.userData['time'] = hit.time;
-      track.userData['pdgid'] = hit.pdgid;
-      collectionGroup.add(track);
-      minTime = Math.min(minTime, hit.time);
-      maxTime = Math.max(maxTime, hit.time);
-    }
+    const addCollection = (name: string, hits: Array<{ pdgid: number; time: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>, radius?: number) => {
+      const collectionGroup = new Group();
+      collectionGroup.name = name;
+      let collectionMinTime = Infinity;
+      let collectionMaxTime = -Infinity;
 
-    if (hits.length > 0) {
-      collectionGroup.userData['timeRange'] = { min: minTime, max: maxTime };
+      for (const hit of hits) {
+        const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
+        const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor), radius);
+        track.userData['time'] = hit.time;
+        track.userData['pdgid'] = hit.pdgid;
+        collectionGroup.add(track);
+        collectionMinTime = Math.min(collectionMinTime, hit.time);
+        collectionMaxTime = Math.max(collectionMaxTime, hit.time);
+        minTime = Math.min(minTime, hit.time);
+        maxTime = Math.max(maxTime, hit.time);
+      }
+
+      if (hits.length > 0) {
+        collectionGroup.userData['timeRange'] = { min: collectionMinTime, max: collectionMaxTime };
+      }
+      eventGroup.add(collectionGroup);
+    };
+
+    // buildTrack()'s default radius is tuned for tracker-scale detector
+    // geometry - passing undefined here keeps that default. ATAR hits are
+    // steps within one 0.2mm-pitch strip, so they get their own much
+    // smaller radius (see ATAR_HIT_RADIUS's comment).
+    addCollection('RNTupleTracker', trackerHits);
+    addCollection('RNTupleAtar', atarHits, ATAR_HIT_RADIUS);
+
+    if (trackerHits.length > 0 || atarHits.length > 0) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
     }
 
-    eventGroup.add(collectionGroup);
     return eventGroup;
   }
 
@@ -249,12 +293,12 @@ export class RntupleEventLoader extends EventDataLoader {
    * Reads every top-level field for one event ("info", "init", "decay",
    * "atar", "tracker", "calo", "sipm", "upstream") and hands back the raw
    * decoded values as plain objects/arrays - unlike buildEventData(), which
-   * only reads "tracker" and turns it into three.js Group of lines, this is
-   * for a UI that wants to show the actual data (e.g. a hit's real edep/
-   * time/pdgid, a decay vertex's daughter list) rather than render it.
-   * Field names aren't known ahead of time the way buildEventData() knows
-   * to ask for "tracker", so every RVec collection in the tuple is patched
-   * up front rather than one at a time.
+   * only reads "tracker"/"atar" and turns them into a three.js Group of
+   * lines, this is for a UI that wants to show the actual data (e.g. a
+   * decay vertex's daughter list, a calo hit's real edep) rather than
+   * render it. Field names aren't known ahead of time the way
+   * buildEventData() knows its two field names upfront, so every RVec
+   * collection in the tuple is patched up front rather than by name.
    *
    * Each top-level field is read via its own rntupleProcess() call, rather
    * than one call with every branch added, so that one field failing

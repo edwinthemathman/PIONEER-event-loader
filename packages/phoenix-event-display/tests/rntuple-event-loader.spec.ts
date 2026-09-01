@@ -13,12 +13,21 @@ const FAKE_ENTRIES = [
   {
     info: { run: 1, event: 10 },
     tracker: [{ pdgid: 211, edep: 0.1, time: 1, x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1 }],
+    atar: [],
   },
   {
     info: { run: 1, event: 20 },
     tracker: [
       { pdgid: -11, edep: 0.2, time: 5, x0: 2, y0: 2, z0: 2, x1: 3, y1: 3, z1: 3 },
       { pdgid: -13, edep: 0.3, time: 9, x0: 4, y0: 4, z0: 4, x1: 5, y1: 5, z1: 5 },
+    ],
+    // Earlier than any tracker hit in this event, and denser - mirrors the
+    // real physics: ATAR sees the pion stop/decay first, the tracker only
+    // sees the much-later escaping positron. Used to prove the combined
+    // eventGroup.timeRange spans both collections, not just tracker's.
+    atar: [
+      { pxlID: 100000, pdgid: 211, trackID: 1, edep: 0.05, time: 0.1, dt: 0.01, x0: 0, y0: 0, z0: 0, x1: 0.2, y1: 0, z1: 0 },
+      { pxlID: 100001, pdgid: -11, trackID: 3, edep: 0.02, time: 0.4, dt: 0.01, x0: 0.2, y0: 0, z0: 0, x1: 0.4, y1: 0, z1: 0 },
     ],
   },
 ];
@@ -27,10 +36,11 @@ jest.mock('jsroot/rntuple', () => ({
   readHeaderFooter: jest.fn(async (tuple: any) => {
     tuple.builder = {
       // parentFieldId === own index marks a top-level field, matching real
-      // RNTuple field trees (see rntuple-event-loader.ts's patchRVecAsVector).
+      // RNTuple field trees (see rntuple-event-loader.ts's patchAllRVecs).
       fieldDescriptors: [
         { fieldName: 'info', typeName: 'PIMCInfo', parentFieldId: 0 },
         { fieldName: 'tracker', typeName: 'ROOT::VecOps::RVec<PIMCTracker>', parentFieldId: 1 },
+        { fieldName: 'atar', typeName: 'ROOT::VecOps::RVec<PIMCAtar>', parentFieldId: 2 },
       ],
     };
   }),
@@ -93,7 +103,7 @@ describe('RntupleEventLoader', () => {
     expect(trackerGroup.children).toHaveLength(2);
   });
 
-  it('tags each track with its hit time/pdgid and reports the event time range', async () => {
+  it('tags each track with its hit time/pdgid', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
     const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
@@ -101,7 +111,30 @@ describe('RntupleEventLoader', () => {
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     expect(trackerGroup.children.map((t) => t.userData['time'])).toEqual([5, 9]);
     expect(trackerGroup.children.map((t) => t.userData['pdgid'])).toEqual([-11, -13]);
-    expect(group.userData['timeRange']).toEqual({ min: 5, max: 9 });
+  });
+
+  it('builds a RNTupleAtar group with one track per atar hit', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    const atarGroup = group.children.find((child) => child.name === 'RNTupleAtar')!;
+    expect(atarGroup.children).toHaveLength(2);
+    expect(atarGroup.children.map((t) => t.userData['time'])).toEqual([0.1, 0.4]);
+    expect(atarGroup.userData['timeRange']).toEqual({ min: 0.1, max: 0.4 });
+  });
+
+  it('reports the event time range across both tracker and atar hits combined', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    // Tracker hits alone span 5-9; atar hits alone span 0.1-0.4. The
+    // combined event range must cover both ends - this is the one thing a
+    // naive per-collection-only implementation could get wrong, and it's
+    // exactly what makes the real pion/muon timescale gap visible to the
+    // time scrubber and activity-scaled playback.
+    expect(group.userData['timeRange']).toEqual({ min: 0.1, max: 9 });
   });
 
   it('colors tracks by pdgid', async () => {
