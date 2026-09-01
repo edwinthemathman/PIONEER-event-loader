@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, OnDestroy, signal } from '@angular/core';
+import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
 import { PDGID_COLORS } from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
@@ -76,6 +76,15 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly eventTimeSeries = signal<{ time: number; pdgid?: number }[]>([]);
   protected readonly speciesCounts = signal<SpeciesCount[]>([]);
   protected readonly playing = signal(false);
+  // Pion-decay-then-muon-decay chains (michel_sim.root) span nanoseconds to
+  // microseconds - a real-time sweep spends nearly the whole playback on
+  // the empty gap between the two decays and blows through both dense hit
+  // bursts in a blip. This re-paces playback by hit rank instead of real
+  // time (see cutoffForProgress()): equal playback time reveals an equal
+  // *count* of hits, so a burst of hundreds of hits actually plays out
+  // visibly and a long quiet gap gets skipped through quickly.
+  protected readonly activityScaledPlayback = signal(false);
+  protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
   private playStartTime = 0;
@@ -224,6 +233,10 @@ export class App implements AfterViewInit, OnDestroy {
     this.applyTimeCutoff(value);
   }
 
+  onActivityScaledToggled(value: boolean): void {
+    this.activityScaledPlayback.set(value);
+  }
+
   onPlayToggled(): void {
     if (this.playing()) {
       this.stopPlayback();
@@ -249,13 +262,53 @@ export class App implements AfterViewInit, OnDestroy {
       return;
     }
     const t = Math.min((now - this.playStartTime) / PLAYBACK_DURATION_MS, 1);
-    this.applyTimeCutoff(this.playFromValue + t * (range.max - this.playFromValue));
+    this.applyTimeCutoff(this.cutoffForProgress(t, range));
     if (t >= 1) {
       this.playing.set(false);
       return;
     }
     this.playAnimationHandle = requestAnimationFrame(this.tickPlayback);
   };
+
+  /**
+   * Maps playback progress t∈[0,1] to a real-ns cutoff. Linear mode sweeps
+   * uniformly through real time, same as always. Activity-scaled mode
+   * instead sweeps uniformly through *rank* in the sorted hit-time list -
+   * playFromValue's rank is found via binary search, then t interpolates
+   * from that rank to the last hit, with a fractional lerp between the two
+   * neighboring hit times so motion within a frame stays smooth rather than
+   * jumping hit-to-hit.
+   */
+  private cutoffForProgress(t: number, range: { min: number; max: number }): number {
+    if (!this.activityScaledPlayback()) {
+      return this.playFromValue + t * (range.max - this.playFromValue);
+    }
+    const times = this.sortedEventTimes();
+    const lastRank = times.length - 1;
+    if (lastRank < 1) {
+      return this.playFromValue + t * (range.max - this.playFromValue);
+    }
+    const startRank = this.lowerBoundRank(times, this.playFromValue);
+    const rank = startRank + t * (lastRank - startRank);
+    const lower = Math.floor(rank);
+    const upper = Math.min(lastRank, lower + 1);
+    return times[lower] + (rank - lower) * (times[upper] - times[lower]);
+  }
+
+  /** Index of the first hit time >= value - i.e. where value would rank in the sorted list. */
+  private lowerBoundRank(sortedTimes: number[], value: number): number {
+    let lo = 0;
+    let hi = sortedTimes.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (sortedTimes[mid] < value) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
 
   private stopPlayback(): void {
     this.playing.set(false);

@@ -70,6 +70,14 @@
     }
   }
 
+  .activity-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
   .play-toggle {
     width: 22px;
     height: 22px;

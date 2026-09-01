@@ -14,6 +14,7 @@
   [timeCutoff]="eventTimeCutoff()"
   [timeSeries]="eventTimeSeries()"
   [playing]="playing()"
+  [activityScaled]="activityScaledPlayback()"
   [speciesCounts]="speciesCounts()"
   (resetCamera)="onResetCamera()"
   (toggleGeometry)="onToggleGeometry($event)"
@@ -25,6 +26,7 @@
   (inspectorToggled)="onInspectorToggled()"
   (timeCutoffChanged)="onTimeCutoffChanged($event)"
   (playToggled)="onPlayToggled()"
+  (activityScaledToggled)="onActivityScaledToggled($event)"
 ></lib-event-display-toolbar>
 
 @if (inspectorOpen()) {

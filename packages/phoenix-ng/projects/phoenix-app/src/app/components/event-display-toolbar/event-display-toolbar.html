@@ -64,6 +64,13 @@
       <button type="button" class="play-toggle" (click)="onPlayToggled()" [attr.aria-label]="playing ? 'Pause' : 'Play'">
         {{ playing ? '⏸' : '▶' }}
       </button>
+      <label
+        class="activity-toggle"
+        title="Pace playback by how many hits have appeared instead of real nanoseconds - dense bursts (like the initial pion decay) play out visibly, and long quiet gaps (like waiting for a muon to decay) are skipped through quickly."
+      >
+        <input type="checkbox" [checked]="activityScaled" (change)="onActivityScaledChange($event)" />
+        By activity
+      </label>
       <label>
         Time cutoff ({{ timeCutoff }} ns)
         <span class="scrub-track">

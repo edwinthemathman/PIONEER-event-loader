@@ -68,6 +68,8 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   /** Every time-tagged hit's time, used to draw the density histogram behind the scrubber. */
   @Input() timeSeries: { time: number; pdgid?: number }[] = [];
   @Input() playing = false;
+  /** Whether playback paces by hit rank (dense bursts get real screen time, empty gaps are skipped through) instead of real nanoseconds. */
+  @Input() activityScaled = false;
   /** Per-species visible/total counts for the legend below the scrubber. */
   @Input() speciesCounts: SpeciesCount[] = [];
 
@@ -78,6 +80,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
   @Output() playToggled = new EventEmitter<void>();
+  @Output() activityScaledToggled = new EventEmitter<boolean>();
   @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
@@ -147,6 +150,10 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onPlayToggled(): void {
     this.playToggled.emit();
+  }
+
+  onActivityScaledChange(event: Event): void {
+    this.activityScaledToggled.emit((event.target as HTMLInputElement).checked);
   }
 
   ngAfterViewInit(): void {
