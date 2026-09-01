@@ -118,4 +118,35 @@ describe('RntupleEventLoader', () => {
     expect(PDGID_COLORS[-11]).toBe('#ff5c8a');
     expect(PDGID_COLORS[-13]).toBe('#2754f5');
   });
+
+  it('inspects every top-level field of an event, not just tracker', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const data = await loader.inspectEvent(fakeFile, '1/20');
+
+    expect(data['info']).toEqual({ run: 1, event: 20 });
+    expect(data['tracker']).toHaveLength(2);
+    expect((data['tracker'] as Array<Record<string, unknown>>)[0]).toMatchObject({ pdgid: -11, edep: 0.2 });
+  });
+
+  it('keeps every other field readable when one field throws', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+
+    const rntuple = jest.requireMock('jsroot/rntuple') as { rntupleProcess: jest.Mock };
+    const original = rntuple.rntupleProcess.getMockImplementation()!;
+    rntuple.rntupleProcess.mockImplementation(async (tuple: any, selector: any, args: any) => {
+      if (selector.nameOfBranch(0) === 'tracker') {
+        throw new Error('simulated jsroot RNTuple reader failure');
+      }
+      return original(tuple, selector, args);
+    });
+
+    const data = await loader.inspectEvent(fakeFile, '1/20');
+
+    expect(data['info']).toEqual({ run: 1, event: 20 });
+    expect(data['tracker']).toEqual({ __error: 'simulated jsroot RNTuple reader failure' });
+
+    rntuple.rntupleProcess.mockImplementation(original);
+  });
 });

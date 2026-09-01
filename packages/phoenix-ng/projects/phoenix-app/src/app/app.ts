@@ -7,6 +7,7 @@ import {
   SimulationFileOption,
   SpeciesCount,
 } from './components/event-display-toolbar/event-display-toolbar';
+import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { EventDisplayService } from './services/event-display.service';
 
 /** Synthetic path used to select the procedural generic-detector geometry from the same dropdown as the real ROOT files. */
@@ -50,7 +51,7 @@ function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff
 
 @Component({
   selector: 'app-root',
-  imports: [EventDisplayToolbar],
+  imports: [EventDisplayToolbar, DataInspectorPanel],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -63,6 +64,13 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly simulationFiles = signal<SimulationFileOption[]>([]);
   protected readonly eventKeys = signal<string[]>([]);
   protected readonly currentEventIndex = signal(0);
+  protected readonly inspectorOpen = signal(false);
+  protected readonly inspectedEventData = signal<Record<string, unknown> | null>(null);
+  // Reading every field (atar alone can be 1000+ hits) is much slower than
+  // the tracker-only read the 3D view uses - can take several seconds - so
+  // the panel needs its own loading state rather than reusing "no data yet"
+  // as a stand-in for "still loading", which reads as broken/stuck.
+  protected readonly inspectorLoading = signal(false);
   protected readonly eventTimeRange = signal<{ min: number; max: number } | null>(null);
   protected readonly eventTimeCutoff = signal<number | null>(null);
   protected readonly eventTimeSeries = signal<{ time: number; pdgid?: number }[]>([]);
@@ -139,23 +147,29 @@ export class App implements AfterViewInit, OnDestroy {
       const json = JSON.parse(await file.text());
       await this.eventDisplayService.loadJsonEvent(json);
     }
-    this.syncAfterEventLoad();
+    await this.syncAfterEventLoad();
   }
 
   /** Loads one of the known simulation files (see assets/config/root-simulations.json) the same way a raw file-input load would. */
   async onSimulationFileSelected(file: SimulationFileOption): Promise<void> {
     await this.eventDisplayService.loadRootFile(file.path);
-    this.syncAfterEventLoad();
+    await this.syncAfterEventLoad();
   }
 
   /** Switches to a different event within the currently loaded RNTuple file (from the toolbar's event dropdown or prev/next buttons). */
   async onEventIndexChanged(index: number): Promise<void> {
     await this.eventDisplayService.loadRntupleEvent(index);
-    this.syncAfterEventLoad();
+    await this.syncAfterEventLoad();
   }
 
   async onLoadRootDemo(): Promise<void> {
     this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
+  }
+
+  async onInspectorToggled(): Promise<void> {
+    const next = !this.inspectorOpen();
+    this.inspectorOpen.set(next);
+    await this.refreshInspector();
   }
 
   /**
@@ -164,7 +178,7 @@ export class App implements AfterViewInit, OnDestroy {
    * between events within one RNTuple file, since all three replace the
    * scene's event data the same way underneath.
    */
-  private syncAfterEventLoad(): void {
+  private async syncAfterEventLoad(): Promise<void> {
     // Loading/switching any event clears the ROOT demo overlay along with
     // it (see EventDisplayService.clearCurrentEvent()), so reset the toggle
     // button to match.
@@ -187,6 +201,22 @@ export class App implements AfterViewInit, OnDestroy {
     const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
     this.eventTimeSeries.set(series);
     this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
+
+    await this.refreshInspector();
+  }
+
+  /** Re-reads the current event's full raw field data for the inspector panel - a no-op (and no extra read) while the panel is closed. */
+  private async refreshInspector(): Promise<void> {
+    if (!this.inspectorOpen()) {
+      this.inspectedEventData.set(null);
+      return;
+    }
+    this.inspectorLoading.set(true);
+    try {
+      this.inspectedEventData.set(await this.eventDisplayService.inspectCurrentEvent());
+    } finally {
+      this.inspectorLoading.set(false);
+    }
   }
 
   onTimeCutoffChanged(value: number): void {

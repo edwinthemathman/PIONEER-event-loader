@@ -61,6 +61,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   /** All event keys ("run/event") in the currently loaded RNTuple file - empty hides the event selector (e.g. a JSON or old-format ROOT load has only one, synthetic event). */
   @Input() eventKeys: string[] = [];
   @Input() currentEventIndex = 0;
+  @Input() inspectorOpen = false;
   /** Real time range (ns) of the currently loaded event, if its loader reported one (currently only RNTuple data does) - null hides the scrubber. */
   @Input() timeRange: { min: number; max: number } | null = null;
   @Input() timeCutoff: number | null = null;
@@ -79,6 +80,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() playToggled = new EventEmitter<void>();
   @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
   @Output() eventIndexChanged = new EventEmitter<number>();
+  @Output() inspectorToggled = new EventEmitter<void>();
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
@@ -123,6 +125,10 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onNextEvent(): void {
     this.eventIndexChanged.emit(this.currentEventIndex + 1);
+  }
+
+  onInspectorToggled(): void {
+    this.inspectorToggled.emit();
   }
 
   onFileInputChange(event: Event): void {

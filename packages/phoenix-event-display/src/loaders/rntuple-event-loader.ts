@@ -146,6 +146,28 @@ export class RntupleEventLoader extends EventDataLoader {
   }
 
   /**
+   * Same fix as patchRVecAsVector(), applied to every RVec field in the
+   * tuple at once rather than one named field - inspectEvent() reads every
+   * top-level field generically (it doesn't know their names ahead of time
+   * the way buildEventData() knows to ask for "tracker"), so every
+   * collection needs the same relabeling before rntupleProcess() can decode
+   * any of them as per-entry arrays.
+   */
+  private static patchAllRVecs(fieldDescriptors: RootFieldDescriptor[]): () => void {
+    const restores: Array<() => void> = [];
+    for (const field of fieldDescriptors) {
+      const original = field.typeName;
+      if (original.startsWith('ROOT::VecOps::RVec<')) {
+        field.typeName = `std::vector<${original.slice('ROOT::VecOps::RVec<'.length, -1)}>`;
+        restores.push(() => {
+          field.typeName = original;
+        });
+      }
+    }
+    return () => restores.forEach((restore) => restore());
+  }
+
+  /**
    * Reads every event's real run/event numbers (from the "info" field,
    * which reads correctly out of the box - no RVec patch needed since it's
    * a scalar, not a collection). Real PIONEER files hold many events per
@@ -221,5 +243,65 @@ export class RntupleEventLoader extends EventDataLoader {
 
     eventGroup.add(collectionGroup);
     return eventGroup;
+  }
+
+  /**
+   * Reads every top-level field for one event ("info", "init", "decay",
+   * "atar", "tracker", "calo", "sipm", "upstream") and hands back the raw
+   * decoded values as plain objects/arrays - unlike buildEventData(), which
+   * only reads "tracker" and turns it into three.js Group of lines, this is
+   * for a UI that wants to show the actual data (e.g. a hit's real edep/
+   * time/pdgid, a decay vertex's daughter list) rather than render it.
+   * Field names aren't known ahead of time the way buildEventData() knows
+   * to ask for "tracker", so every RVec collection in the tuple is patched
+   * up front rather than one at a time.
+   *
+   * Each top-level field is read via its own rntupleProcess() call, rather
+   * than one call with every branch added, so that one field failing
+   * doesn't lose the rest of the event. This matters in practice: some of
+   * PIONEER's more exotic nested types - e.g. "decay"'s daughterMom, an
+   * RVec of ROOT::Math vector objects (a collection of a custom class,
+   * nested a level deeper than the flat-struct collections buildEventData()
+   * reads) - hit a real limitation in jsroot's low-level RNTuple reader
+   * (a TypeError inside CollectionReaderItem/CustomClassReaderItem.shift())
+   * on some events. A field hitting that becomes an { __error } placeholder
+   * (see DataInspectorPanel, which renders it as a warning) instead of
+   * taking down the whole inspection.
+   */
+  async inspectEvent(rawSource: unknown, eventKey: string): Promise<Record<string, unknown>> {
+    const file = rawSource as RootFile;
+    const tuple = await file.readObject('sim;1');
+    await readHeaderFooter(tuple);
+
+    const entry = this.entryIndexByKey.get(eventKey);
+    if (entry === undefined) {
+      throw new Error(`No event found for key "${eventKey}" (call getEventList() first)`);
+    }
+
+    const fieldDescriptors = tuple.builder!.fieldDescriptors;
+    const topLevelNames = fieldDescriptors
+      .filter((field, i) => field.parentFieldId === i)
+      .map((field) => field.fieldName);
+
+    const restore = RntupleEventLoader.patchAllRVecs(fieldDescriptors);
+    const data: Record<string, unknown> = {};
+    try {
+      for (const name of topLevelNames) {
+        try {
+          const selector = new TSelector();
+          selector.addBranch(name, name);
+          selector.Process = function () {
+            data[name] = this.tgtobj[name];
+          };
+          await rntupleProcess(tuple, selector, { firstentry: entry, numentries: 1 });
+        } catch (error) {
+          data[name] = { __error: error instanceof Error ? error.message : String(error) };
+        }
+      }
+    } finally {
+      restore();
+    }
+
+    return data;
   }
 }

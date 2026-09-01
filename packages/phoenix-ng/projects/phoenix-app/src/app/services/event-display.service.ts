@@ -176,6 +176,15 @@ export class EventDisplayService {
     return this.currentEventIndex;
   }
 
+  /** Every real field value ("info", "init", "decay", "atar", "tracker", "calo", "sipm", "upstream") for the event currently shown - null if no RNTuple file is open. See RntupleEventLoader.inspectEvent(). */
+  async inspectCurrentEvent(): Promise<Record<string, unknown> | null> {
+    if (!this.rntupleLoader || !this.rntupleFile || this.eventKeys.length === 0) {
+      return null;
+    }
+    const eventKey = this.eventKeys[this.currentEventIndex];
+    return this.rntupleLoader.inspectEvent(this.rntupleFile, eventKey);
+  }
+
   /** The loaded event's real time range, if the loader that built it reported one (currently only RntupleEventLoader does) - null otherwise. */
   getEventTimeRange(): { min: number; max: number } | null {
     return this.eventTimeRange;

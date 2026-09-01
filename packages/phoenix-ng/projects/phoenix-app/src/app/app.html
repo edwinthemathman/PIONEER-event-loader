@@ -9,6 +9,7 @@
   [simulationFiles]="simulationFiles()"
   [eventKeys]="eventKeys()"
   [currentEventIndex]="currentEventIndex()"
+  [inspectorOpen]="inspectorOpen()"
   [timeRange]="eventTimeRange()"
   [timeCutoff]="eventTimeCutoff()"
   [timeSeries]="eventTimeSeries()"
@@ -21,6 +22,15 @@
   (geometryFileSelected)="onGeometryFileSelected($event)"
   (simulationFileSelected)="onSimulationFileSelected($event)"
   (eventIndexChanged)="onEventIndexChanged($event)"
+  (inspectorToggled)="onInspectorToggled()"
   (timeCutoffChanged)="onTimeCutoffChanged($event)"
   (playToggled)="onPlayToggled()"
 ></lib-event-display-toolbar>
+
+@if (inspectorOpen()) {
+  <lib-data-inspector-panel
+    [eventKey]="eventKeys()[currentEventIndex()]"
+    [eventData]="inspectedEventData()"
+    [loading]="inspectorLoading()"
+  ></lib-data-inspector-panel>
+}
