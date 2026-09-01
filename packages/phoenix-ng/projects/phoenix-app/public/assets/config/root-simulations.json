@@ -6,5 +6,13 @@
   {
     "label": "Pienu (π⁺→e⁺ direct)",
     "path": "assets/files/root/simulations/pienu_sim.root"
+  },
+  {
+    "label": "Pidif (π⁺ decay-in-flight)",
+    "path": "assets/files/root/simulations/pidif_sim.root"
+  },
+  {
+    "label": "Mudif (μ decay-in-flight)",
+    "path": "assets/files/root/simulations/mudif_sim.root"
   }
 ]
