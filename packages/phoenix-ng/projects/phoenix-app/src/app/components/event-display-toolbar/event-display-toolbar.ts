@@ -1,4 +1,14 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  ElementRef,
+  EventEmitter,
+  Input,
+  OnChanges,
+  OnDestroy,
+  Output,
+  ViewChild,
+} from '@angular/core';
 
 export interface GeometryVisibilityOption {
   name: string;
@@ -9,6 +19,15 @@ export interface GeometryVisibilityOption {
 export interface GeometryFileOption {
   label: string;
   path: string;
+}
+
+/** One row in the particle-species legend under the time scrubber. */
+export interface SpeciesCount {
+  pdgid: number;
+  label: string;
+  color: string;
+  visible: number;
+  total: number;
 }
 
 /**
@@ -26,7 +45,7 @@ export interface GeometryFileOption {
   templateUrl: './event-display-toolbar.html',
   styleUrl: './event-display-toolbar.scss',
 })
-export class EventDisplayToolbar {
+export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy {
   @Input() geometries: GeometryVisibilityOption[] = [];
   @Input() geometryFiles: GeometryFileOption[] = [];
   @Input() selectedGeometryFile = '';
@@ -34,6 +53,11 @@ export class EventDisplayToolbar {
   /** Real time range (ns) of the currently loaded event, if its loader reported one (currently only RNTuple data does) - null hides the scrubber. */
   @Input() timeRange: { min: number; max: number } | null = null;
   @Input() timeCutoff: number | null = null;
+  /** Every time-tagged hit's time, used to draw the density histogram behind the scrubber. */
+  @Input() timeSeries: { time: number; pdgid?: number }[] = [];
+  @Input() playing = false;
+  /** Per-species visible/total counts for the legend below the scrubber. */
+  @Input() speciesCounts: SpeciesCount[] = [];
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() toggleGeometry = new EventEmitter<string>();
@@ -41,6 +65,11 @@ export class EventDisplayToolbar {
   @Output() loadRootDemo = new EventEmitter<void>();
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
+  @Output() playToggled = new EventEmitter<void>();
+
+  @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
+
+  private readonly onResize = (): void => this.drawHistogram();
 
   onResetCamera(): void {
     this.resetCamera.emit();
@@ -74,5 +103,65 @@ export class EventDisplayToolbar {
   onTimeCutoffInput(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.timeCutoffChanged.emit(Number(input.value));
+  }
+
+  onPlayToggled(): void {
+    this.playToggled.emit();
+  }
+
+  ngAfterViewInit(): void {
+    window.addEventListener('resize', this.onResize);
+    this.drawHistogram();
+  }
+
+  ngOnChanges(): void {
+    this.drawHistogram();
+  }
+
+  ngOnDestroy(): void {
+    window.removeEventListener('resize', this.onResize);
+  }
+
+  /**
+   * Draws a bar per time bucket (lit up to the current cutoff, dim after
+   * it) directly behind the range input, so the scrubber shows where hits
+   * actually cluster in time rather than scrubbing blind.
+   */
+  private drawHistogram(): void {
+    const canvas = this.histogramCanvas?.nativeElement;
+    if (!canvas || !this.timeRange) {
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const width = (canvas.width = canvas.clientWidth * dpr);
+    const height = (canvas.height = canvas.clientHeight * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx || width === 0 || height === 0) {
+      return;
+    }
+    ctx.clearRect(0, 0, width, height);
+    if (!this.timeSeries.length) {
+      return;
+    }
+
+    const { min, max } = this.timeRange;
+    const span = max - min || 1;
+    const bins = Math.min(60, Math.max(this.timeSeries.length, 1));
+    const counts = new Array(bins).fill(0);
+    this.timeSeries.forEach(({ time }) => {
+      const idx = Math.min(Math.max(Math.floor(((time - min) / span) * bins), 0), bins - 1);
+      counts[idx]++;
+    });
+
+    const maxCount = Math.max(...counts, 1);
+    const barWidth = width / bins;
+    const cutoffFrac = this.timeCutoff === null ? 1 : (this.timeCutoff - min) / span;
+
+    for (let i = 0; i < bins; i++) {
+      const barHeight = (counts[i] / maxCount) * (height - 2);
+      const binFrac = (i + 0.5) / bins;
+      ctx.fillStyle = binFrac <= cutoffFrac ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.18)';
+      ctx.fillRect(i * barWidth + 0.5, height - barHeight, Math.max(barWidth - 1, 1), barHeight);
+    }
   }
 }

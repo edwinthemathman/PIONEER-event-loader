@@ -128,6 +128,11 @@ export class EventDisplayService {
     return this.eventTimeRange;
   }
 
+  /** Every time-tagged hit's time/pdgid in the currently loaded event - see EventDisplay.getEventDataTimeSeries(). Always reflects the live scene, so a UI can call it fresh after each load rather than caching it. */
+  getEventTimeSeries(): { time: number; pdgid?: number }[] {
+    return this.getEventDisplay().getEventDataTimeSeries();
+  }
+
   /** Scrubs the currently loaded event data chronologically - see EventDisplay.setEventDataTimeCutoff(). */
   setEventTimeCutoff(cutoff: number | null): void {
     this.getEventDisplay().setEventDataTimeCutoff(cutoff);

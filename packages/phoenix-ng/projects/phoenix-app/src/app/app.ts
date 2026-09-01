@@ -1,9 +1,51 @@
-import { AfterViewInit, Component, signal } from '@angular/core';
-import { EventDisplayToolbar, GeometryFileOption, GeometryVisibilityOption } from './components/event-display-toolbar/event-display-toolbar';
+import { AfterViewInit, Component, OnDestroy, signal } from '@angular/core';
+import { PDGID_COLORS } from 'phoenix-event-display';
+import {
+  EventDisplayToolbar,
+  GeometryFileOption,
+  GeometryVisibilityOption,
+  SpeciesCount,
+} from './components/event-display-toolbar/event-display-toolbar';
 import { EventDisplayService } from './services/event-display.service';
 
 /** Synthetic path used to select the procedural generic-detector geometry from the same dropdown as the real ROOT files. */
 const PROCEDURAL_GEOMETRY_PATH = '__procedural__';
+
+/** Human-readable names for the PDGIDs that actually show up in PIONEER's Michel/pienu tracker hits (matches RntupleEventLoader's PDGID_COLORS keys). */
+const PDGID_LABELS: Record<number, string> = {
+  11: 'e⁻',
+  '-11': 'e⁺',
+  13: 'μ⁻',
+  '-13': 'μ⁺',
+  211: 'π⁺',
+  '-211': 'π⁻',
+  22: 'γ',
+};
+
+const PLAYBACK_DURATION_MS = 6000;
+
+function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff: number | null): SpeciesCount[] {
+  const byPdgid = new Map<number, { visible: number; total: number }>();
+  for (const { time, pdgid } of series) {
+    if (pdgid === undefined) {
+      continue;
+    }
+    const entry = byPdgid.get(pdgid) ?? { visible: 0, total: 0 };
+    entry.total++;
+    if (cutoff === null || time <= cutoff) {
+      entry.visible++;
+    }
+    byPdgid.set(pdgid, entry);
+  }
+  return [...byPdgid.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([pdgid, counts]) => ({
+      pdgid,
+      label: PDGID_LABELS[pdgid] ?? String(pdgid),
+      color: PDGID_COLORS[pdgid] ?? '#ffffff',
+      ...counts,
+    }));
+}
 
 @Component({
   selector: 'app-root',
@@ -11,7 +53,7 @@ const PROCEDURAL_GEOMETRY_PATH = '__procedural__';
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App implements AfterViewInit {
+export class App implements AfterViewInit, OnDestroy {
   protected readonly title = signal('phoenix-app');
   protected readonly geometries = signal<GeometryVisibilityOption[]>([]);
   protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
@@ -19,6 +61,13 @@ export class App implements AfterViewInit {
   protected readonly rootDemoVisible = signal(false);
   protected readonly eventTimeRange = signal<{ min: number; max: number } | null>(null);
   protected readonly eventTimeCutoff = signal<number | null>(null);
+  protected readonly eventTimeSeries = signal<{ time: number; pdgid?: number }[]>([]);
+  protected readonly speciesCounts = signal<SpeciesCount[]>([]);
+  protected readonly playing = signal(false);
+
+  private playAnimationHandle?: number;
+  private playStartTime = 0;
+  private playFromValue = 0;
 
   constructor(private readonly eventDisplayService: EventDisplayService) {}
 
@@ -34,6 +83,10 @@ export class App implements AfterViewInit {
     // Default to the first real ROOT detector geometry.
     await this.selectGeometryFile(rootFiles[0]);
     await this.eventDisplayService.loadDemoEvent();
+  }
+
+  ngOnDestroy(): void {
+    this.stopPlayback();
   }
 
   onResetCamera(): void {
@@ -83,6 +136,7 @@ export class App implements AfterViewInit {
     // loadRootFile/loadJsonEvent both clear any previously loaded event data,
     // including the ROOT demo overlay, so reset the toggle button to match.
     this.rootDemoVisible.set(false);
+    this.stopPlayback();
 
     // Only real RNTuple data (loaded via loadRootFile) reports a time range;
     // this hides the scrubber for JSON/old-format ROOT loads.
@@ -91,7 +145,12 @@ export class App implements AfterViewInit {
     // Default to the range's max - the event is fully visible on load, and
     // the user scrubs backward to inspect earlier-only hits, rather than
     // starting from an empty scene.
-    this.eventTimeCutoff.set(timeRange?.max ?? null);
+    const cutoff = timeRange?.max ?? null;
+    this.eventTimeCutoff.set(cutoff);
+
+    const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
+    this.eventTimeSeries.set(series);
+    this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
   }
 
   async onLoadRootDemo(): Promise<void> {
@@ -99,7 +158,54 @@ export class App implements AfterViewInit {
   }
 
   onTimeCutoffChanged(value: number): void {
+    this.stopPlayback();
+    this.applyTimeCutoff(value);
+  }
+
+  onPlayToggled(): void {
+    if (this.playing()) {
+      this.stopPlayback();
+      return;
+    }
+    const range = this.eventTimeRange();
+    if (!range) {
+      return;
+    }
+    // Restart from the beginning if playback previously ran to the end.
+    this.playFromValue = (this.eventTimeCutoff() ?? range.max) >= range.max ? range.min : (this.eventTimeCutoff() ?? range.min);
+    if (this.playFromValue === range.min) {
+      this.applyTimeCutoff(range.min);
+    }
+    this.playing.set(true);
+    this.playStartTime = performance.now();
+    this.playAnimationHandle = requestAnimationFrame(this.tickPlayback);
+  }
+
+  private readonly tickPlayback = (now: number): void => {
+    const range = this.eventTimeRange();
+    if (!this.playing() || !range) {
+      return;
+    }
+    const t = Math.min((now - this.playStartTime) / PLAYBACK_DURATION_MS, 1);
+    this.applyTimeCutoff(this.playFromValue + t * (range.max - this.playFromValue));
+    if (t >= 1) {
+      this.playing.set(false);
+      return;
+    }
+    this.playAnimationHandle = requestAnimationFrame(this.tickPlayback);
+  };
+
+  private stopPlayback(): void {
+    this.playing.set(false);
+    if (this.playAnimationHandle !== undefined) {
+      cancelAnimationFrame(this.playAnimationHandle);
+      this.playAnimationHandle = undefined;
+    }
+  }
+
+  private applyTimeCutoff(value: number): void {
     this.eventTimeCutoff.set(value);
     this.eventDisplayService.setEventTimeCutoff(value);
+    this.speciesCounts.set(computeSpeciesCounts(this.eventTimeSeries(), value));
   }
 }
