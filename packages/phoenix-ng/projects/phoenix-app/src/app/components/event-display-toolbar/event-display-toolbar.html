@@ -26,10 +26,37 @@
     </label>
   }
 
+  @if (simulationFiles.length) {
+    <label class="geometry-file-select">
+      Simulation
+      <select (change)="onSimulationFileChange($event)">
+        <option value="" selected disabled>Load a simulation…</option>
+        @for (file of simulationFiles; track file.path) {
+          <option [value]="file.path">{{ file.label }}</option>
+        }
+      </select>
+    </label>
+  }
+
   <label class="file-input">
     Load event file
     <input type="file" accept=".json,.root" (change)="onFileInputChange($event)" />
   </label>
+
+  @if (eventKeys.length) {
+    <div class="event-select">
+      <button type="button" (click)="onPrevEvent()" [disabled]="currentEventIndex === 0">‹</button>
+      <label>
+        Event {{ currentEventIndex + 1 }} / {{ eventKeys.length }}
+        <select [value]="currentEventIndex" (change)="onEventIndexChange($event)">
+          @for (key of eventKeys; track key; let i = $index) {
+            <option [value]="i">{{ key }}</option>
+          }
+        </select>
+      </label>
+      <button type="button" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
+    </div>
+  }
 
   @if (timeRange) {
     <div class="time-scrubber">

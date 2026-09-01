@@ -26,6 +26,38 @@
     cursor: pointer;
   }
 
+  .event-select {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    button {
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1;
+
+      &:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+    }
+  }
+
   .time-scrubber {
     display: flex;
     align-items: center;

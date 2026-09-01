@@ -1,0 +1,10 @@
+[
+  {
+    "label": "Michel (π⁺→μ⁺→e⁺ chain)",
+    "path": "assets/files/root/simulations/michel_sim.root"
+  },
+  {
+    "label": "Pienu (π⁺→e⁺ direct)",
+    "path": "assets/files/root/simulations/pienu_sim.root"
+  }
+]

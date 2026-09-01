@@ -15,6 +15,12 @@ export interface RootGeometryFile {
   path: string;
 }
 
+/** One entry in assets/config/root-simulations.json. */
+export interface RootSimulationFile {
+  label: string;
+  path: string;
+}
+
 /**
  * Thin Angular wrapper around the framework-agnostic EventDisplay class
  * from phoenix-event-display. Keeps all three.js/loader logic in the core
@@ -26,6 +32,14 @@ export class EventDisplayService {
   private readonly phoenixLoader = new PhoenixLoader();
   private rootDemoGroup?: Group;
   private eventTimeRange: { min: number; max: number } | null = null;
+
+  // Real RNTuple files (michel_sim.root/pienu_sim.root) hold hundreds of
+  // events; these track the currently open file so loadRntupleEvent() can
+  // switch between them without reopening or re-scanning the file each time.
+  private rntupleLoader?: RntupleEventLoader;
+  private rntupleFile?: unknown;
+  private eventKeys: string[] = [];
+  private currentEventIndex = 0;
 
   init(elementId: string): EventDisplay {
     this.eventDisplay = new EventDisplay({ elementId });
@@ -52,6 +66,12 @@ export class EventDisplayService {
     return (await response.json()) as RootGeometryFile[];
   }
 
+  /** Lists the real PIONEER simulation files available under assets/files/root/simulations/ (see .gitignore - these are local-only, not committed). */
+  async listRootSimulationFiles(): Promise<RootSimulationFile[]> {
+    const response = await fetch('assets/config/root-simulations.json');
+    return (await response.json()) as RootSimulationFile[];
+  }
+
   /**
    * Loads real detector geometry from a ROOT file's TGeoManager (see
    * ImportManager.loadGeometryFromRoot() in phoenix-event-display).
@@ -72,6 +92,7 @@ export class EventDisplayService {
   /** Loads event data already in the native Phoenix JSON schema (e.g. from a user-selected file), replacing whatever event data is currently shown. */
   async loadJsonEvent(json: unknown): Promise<void> {
     this.clearCurrentEvent();
+    this.resetRntupleBrowsing();
     const [eventKey] = await this.phoenixLoader.getEventList(json);
     await this.getEventDisplay().loadEvent(json, eventKey, this.phoenixLoader);
     this.eventTimeRange = null;
@@ -102,25 +123,57 @@ export class EventDisplayService {
    * PIONEER RNTuple data both use the ".root" extension, so the file is
    * opened once and inspected to pick the right loader - see
    * isRNTupleFile(). RNTuple files hold many real events per file, unlike
-   * the old format's single synthetic snapshot; there's no event-selector
-   * UI yet, so this defaults to the first one.
+   * the old format's single synthetic snapshot - this loads the first one
+   * and keeps the opened file/loader around so loadRntupleEvent() can switch
+   * to any of the others afterward without re-reading the file from scratch.
    */
   async loadRootFile(source: string | File): Promise<void> {
-    this.clearCurrentEvent();
     const probeLoader = new JSRootEventLoader();
     const file = await probeLoader.openRootFile(source);
 
     if (isRNTupleFile(file)) {
       const loader = new RntupleEventLoader();
-      const [eventKey] = await loader.getEventList(file);
-      const group = await this.getEventDisplay().loadEvent(file, eventKey, loader);
-      this.eventTimeRange = (group.userData['timeRange'] as { min: number; max: number } | undefined) ?? null;
+      this.eventKeys = await loader.getEventList(file);
+      this.rntupleLoader = loader;
+      this.rntupleFile = file;
+      await this.loadRntupleEvent(0);
       return;
     }
 
+    this.resetRntupleBrowsing();
+    this.clearCurrentEvent();
     const eventKey = (await probeLoader.getEventList(file)).join('+') || 'event';
     await this.getEventDisplay().loadEvent(file, eventKey, probeLoader);
     this.eventTimeRange = null;
+  }
+
+  /**
+   * Switches to a different event (by index into getEventKeys()) within the
+   * RNTuple file most recently opened by loadRootFile() - reuses the already
+   * -open file and loader, so this only re-reads the one requested entry
+   * rather than the whole file. No-op if no RNTuple file is currently open.
+   */
+  async loadRntupleEvent(index: number): Promise<void> {
+    const loader = this.rntupleLoader;
+    const file = this.rntupleFile;
+    if (!loader || !file || this.eventKeys.length === 0) {
+      return;
+    }
+    this.currentEventIndex = Math.max(0, Math.min(index, this.eventKeys.length - 1));
+    this.clearCurrentEvent();
+    const eventKey = this.eventKeys[this.currentEventIndex];
+    const group = await this.getEventDisplay().loadEvent(file, eventKey, loader);
+    this.eventTimeRange = (group.userData['timeRange'] as { min: number; max: number } | undefined) ?? null;
+  }
+
+  /** All event keys ("run/event") in the RNTuple file currently open for browsing - empty if none is (e.g. a JSON or old-format ROOT load). */
+  getEventKeys(): string[] {
+    return this.eventKeys;
+  }
+
+  /** Index into getEventKeys() of the event currently shown. */
+  getCurrentEventIndex(): number {
+    return this.currentEventIndex;
   }
 
   /** The loaded event's real time range, if the loader that built it reported one (currently only RntupleEventLoader does) - null otherwise. */
@@ -138,11 +191,19 @@ export class EventDisplayService {
     this.getEventDisplay().setEventDataTimeCutoff(cutoff);
   }
 
-  /** Clears all currently loaded event data, including the ROOT demo overlay if toggled on (its stale group reference would otherwise linger after being removed from the scene). */
+  /** Clears all currently loaded event data, including the ROOT demo overlay if toggled on (its stale group reference would otherwise linger after being removed from the scene). Called before loading any single event - a brand new file *and* switching to a different event within the same RNTuple file both go through this. */
   private clearCurrentEvent(): void {
     this.getEventDisplay().clearEvent();
     this.rootDemoGroup = undefined;
     this.eventTimeRange = null;
+  }
+
+  /** Drops the currently-open RNTuple file/loader, e.g. because a JSON or old-format ROOT file was just loaded instead. Deliberately separate from clearCurrentEvent(), which also runs on every loadRntupleEvent() index switch and must NOT forget the file being browsed. */
+  private resetRntupleBrowsing(): void {
+    this.rntupleLoader = undefined;
+    this.rntupleFile = undefined;
+    this.eventKeys = [];
+    this.currentEventIndex = 0;
   }
 
   resetCamera(): void {

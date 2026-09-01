@@ -4,6 +4,7 @@ import {
   EventDisplayToolbar,
   GeometryFileOption,
   GeometryVisibilityOption,
+  SimulationFileOption,
   SpeciesCount,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { EventDisplayService } from './services/event-display.service';
@@ -59,6 +60,9 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
   protected readonly selectedGeometryFile = signal(PROCEDURAL_GEOMETRY_PATH);
   protected readonly rootDemoVisible = signal(false);
+  protected readonly simulationFiles = signal<SimulationFileOption[]>([]);
+  protected readonly eventKeys = signal<string[]>([]);
+  protected readonly currentEventIndex = signal(0);
   protected readonly eventTimeRange = signal<{ min: number; max: number } | null>(null);
   protected readonly eventTimeCutoff = signal<number | null>(null);
   protected readonly eventTimeSeries = signal<{ time: number; pdgid?: number }[]>([]);
@@ -83,6 +87,8 @@ export class App implements AfterViewInit, OnDestroy {
     // Default to the first real ROOT detector geometry.
     await this.selectGeometryFile(rootFiles[0]);
     await this.eventDisplayService.loadDemoEvent();
+
+    this.simulationFiles.set(await this.eventDisplayService.listRootSimulationFiles());
   }
 
   ngOnDestroy(): void {
@@ -133,13 +139,43 @@ export class App implements AfterViewInit, OnDestroy {
       const json = JSON.parse(await file.text());
       await this.eventDisplayService.loadJsonEvent(json);
     }
-    // loadRootFile/loadJsonEvent both clear any previously loaded event data,
-    // including the ROOT demo overlay, so reset the toggle button to match.
+    this.syncAfterEventLoad();
+  }
+
+  /** Loads one of the known simulation files (see assets/config/root-simulations.json) the same way a raw file-input load would. */
+  async onSimulationFileSelected(file: SimulationFileOption): Promise<void> {
+    await this.eventDisplayService.loadRootFile(file.path);
+    this.syncAfterEventLoad();
+  }
+
+  /** Switches to a different event within the currently loaded RNTuple file (from the toolbar's event dropdown or prev/next buttons). */
+  async onEventIndexChanged(index: number): Promise<void> {
+    await this.eventDisplayService.loadRntupleEvent(index);
+    this.syncAfterEventLoad();
+  }
+
+  async onLoadRootDemo(): Promise<void> {
+    this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
+  }
+
+  /**
+   * Refreshes every signal derived from whatever is currently loaded -
+   * shared by the raw file input, the simulation dropdown, and switching
+   * between events within one RNTuple file, since all three replace the
+   * scene's event data the same way underneath.
+   */
+  private syncAfterEventLoad(): void {
+    // Loading/switching any event clears the ROOT demo overlay along with
+    // it (see EventDisplayService.clearCurrentEvent()), so reset the toggle
+    // button to match.
     this.rootDemoVisible.set(false);
     this.stopPlayback();
 
-    // Only real RNTuple data (loaded via loadRootFile) reports a time range;
-    // this hides the scrubber for JSON/old-format ROOT loads.
+    this.eventKeys.set(this.eventDisplayService.getEventKeys());
+    this.currentEventIndex.set(this.eventDisplayService.getCurrentEventIndex());
+
+    // Only real RNTuple data reports a time range; this hides the scrubber
+    // for JSON/old-format ROOT loads.
     const timeRange = this.eventDisplayService.getEventTimeRange();
     this.eventTimeRange.set(timeRange);
     // Default to the range's max - the event is fully visible on load, and
@@ -151,10 +187,6 @@ export class App implements AfterViewInit, OnDestroy {
     const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
     this.eventTimeSeries.set(series);
     this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
-  }
-
-  async onLoadRootDemo(): Promise<void> {
-    this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
   }
 
   onTimeCutoffChanged(value: number): void {

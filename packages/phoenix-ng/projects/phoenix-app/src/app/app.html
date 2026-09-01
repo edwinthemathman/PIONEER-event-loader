@@ -6,6 +6,9 @@
   [geometryFiles]="geometryFiles()"
   [selectedGeometryFile]="selectedGeometryFile()"
   [rootDemoVisible]="rootDemoVisible()"
+  [simulationFiles]="simulationFiles()"
+  [eventKeys]="eventKeys()"
+  [currentEventIndex]="currentEventIndex()"
   [timeRange]="eventTimeRange()"
   [timeCutoff]="eventTimeCutoff()"
   [timeSeries]="eventTimeSeries()"
@@ -16,6 +19,8 @@
   (fileSelected)="onFileSelected($event)"
   (loadRootDemo)="onLoadRootDemo()"
   (geometryFileSelected)="onGeometryFileSelected($event)"
+  (simulationFileSelected)="onSimulationFileSelected($event)"
+  (eventIndexChanged)="onEventIndexChanged($event)"
   (timeCutoffChanged)="onTimeCutoffChanged($event)"
   (playToggled)="onPlayToggled()"
 ></lib-event-display-toolbar>

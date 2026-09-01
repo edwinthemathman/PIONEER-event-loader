@@ -6,3 +6,10 @@ dist/
 main.zip
 simulation output.zip
 simulation-output/
+
+# Real PIONEER simulation files, mirrored into the Angular app's assets so
+# the toolbar's Simulation dropdown can fetch() them by URL like it does for
+# geometry - kept out of git for the same reason simulation-output/ is (see
+# above): ~14MB each, and not needed by anyone who doesn't already have the
+# source files locally.
+packages/phoenix-ng/projects/phoenix-app/public/assets/files/root/simulations/

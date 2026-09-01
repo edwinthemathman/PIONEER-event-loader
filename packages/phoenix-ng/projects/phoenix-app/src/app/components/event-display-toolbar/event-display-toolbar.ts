@@ -21,6 +21,12 @@ export interface GeometryFileOption {
   path: string;
 }
 
+/** One selectable entry in the ROOT simulation file dropdown. */
+export interface SimulationFileOption {
+  label: string;
+  path: string;
+}
+
 /** One row in the particle-species legend under the time scrubber. */
 export interface SpeciesCount {
   pdgid: number;
@@ -50,6 +56,11 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() geometryFiles: GeometryFileOption[] = [];
   @Input() selectedGeometryFile = '';
   @Input() rootDemoVisible = false;
+  /** Known real simulation files (e.g. michel_sim.root/pienu_sim.root) offered as a load shortcut alongside the raw file input. */
+  @Input() simulationFiles: SimulationFileOption[] = [];
+  /** All event keys ("run/event") in the currently loaded RNTuple file - empty hides the event selector (e.g. a JSON or old-format ROOT load has only one, synthetic event). */
+  @Input() eventKeys: string[] = [];
+  @Input() currentEventIndex = 0;
   /** Real time range (ns) of the currently loaded event, if its loader reported one (currently only RNTuple data does) - null hides the scrubber. */
   @Input() timeRange: { min: number; max: number } | null = null;
   @Input() timeCutoff: number | null = null;
@@ -66,6 +77,8 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
   @Output() playToggled = new EventEmitter<void>();
+  @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
+  @Output() eventIndexChanged = new EventEmitter<number>();
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
@@ -89,6 +102,27 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     if (file) {
       this.geometryFileSelected.emit(file);
     }
+  }
+
+  onSimulationFileChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const file = this.simulationFiles.find((f) => f.path === select.value);
+    if (file) {
+      this.simulationFileSelected.emit(file);
+    }
+  }
+
+  onEventIndexChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    this.eventIndexChanged.emit(Number(select.value));
+  }
+
+  onPrevEvent(): void {
+    this.eventIndexChanged.emit(this.currentEventIndex - 1);
+  }
+
+  onNextEvent(): void {
+    this.eventIndexChanged.emit(this.currentEventIndex + 1);
   }
 
   onFileInputChange(event: Event): void {
