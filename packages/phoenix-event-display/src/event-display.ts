@@ -313,4 +313,17 @@ export class EventDisplay {
   highlightCrystal(crystalName: string, glowColor: Color): void {
     this.sceneManager.highlightCrystal(crystalName, glowColor);
   }
+
+  /**
+   * Track IDs of halo-monitor hits from the currently loaded event whose
+   * track never registered a hit in the ATAR - candidate beam-halo particles
+   * that missed the target. Computed by RntupleEventLoader.buildEventData()
+   * and stashed on the event group's userData (see 'haloTrackIds' there);
+   * empty for non-RNTuple loads or events with no upstream data.
+   */
+  getHaloTrackIds(): Set<number> {
+    const eventDataGroup = this.sceneManager.getEventDataGroup();
+    const lastEvent = eventDataGroup.children[eventDataGroup.children.length - 1];
+    return (lastEvent?.userData['haloTrackIds'] as Set<number> | undefined) ?? new Set();
+  }
 }

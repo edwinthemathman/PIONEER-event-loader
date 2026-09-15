@@ -43,6 +43,24 @@ const FAKE_ENTRIES = [
       av_time: [0.05, 12],
     },
   },
+  {
+    info: { run: 1, event: 30 },
+    tracker: [],
+    // trackID 5 shows up in both atar and upstream (a halo particle that
+    // *did* register in the ATAR); trackID 7 only shows up in upstream's
+    // halo-monitor hits, making it a "missed the target" candidate.
+    atar: [
+      { pxlID: 100002, pdgid: 13, trackID: 5, edep: 0.03, time: 1, dt: 0.01, x0: 0, y0: 0, z0: 0, x1: 0.2, y1: 0, z1: 0 },
+    ],
+    upstream: [
+      // DTAR hit (fVID=100='d')
+      { fPos0_x: 0, fPos0_y: 0, fPos0_z: -50, fPos1_x: 0, fPos1_y: 0, fPos1_z: -49, fTime: 0.5, fPID: 13, fVID: 100, fTID: 5 },
+      // Halo-monitor hit whose track also hit the ATAR - not a halo-only candidate
+      { fPos0_x: 5, fPos0_y: 5, fPos0_z: -200, fPos1_x: 5, fPos1_y: 5, fPos1_z: -199, fTime: 0.2, fPID: 13, fVID: 104, fTID: 5 },
+      // Halo-monitor hit whose track never hit the ATAR - a halo-only candidate
+      { fPos0_x: -5, fPos0_y: -5, fPos0_z: -210, fPos1_x: -5, fPos1_y: -5, fPos1_z: -209, fTime: 0.1, fPID: 211, fVID: 104, fTID: 7 },
+    ],
+  },
 ];
 
 jest.mock('jsroot/rntuple', () => ({
@@ -54,6 +72,7 @@ jest.mock('jsroot/rntuple', () => ({
         { fieldName: 'info', typeName: 'PIMCInfo', parentFieldId: 0 },
         { fieldName: 'tracker', typeName: 'ROOT::VecOps::RVec<PIMCTracker>', parentFieldId: 1 },
         { fieldName: 'atar', typeName: 'ROOT::VecOps::RVec<PIMCAtar>', parentFieldId: 2 },
+        { fieldName: 'upstream', typeName: 'ROOT::VecOps::RVec<PIMCUpstream>', parentFieldId: 3 },
       ],
     };
   }),
@@ -104,7 +123,7 @@ describe('RntupleEventLoader', () => {
   it('lists real run/event keys from the info field', async () => {
     const loader = new RntupleEventLoader();
     const keys = await loader.getEventList(fakeFile);
-    expect(keys).toEqual(['1/10', '1/20']);
+    expect(keys).toEqual(['1/10', '1/20', '1/30']);
   });
 
   it('builds a RNTupleTracker group with one track per tracker hit', async () => {
@@ -222,5 +241,57 @@ describe('RntupleEventLoader', () => {
     expect(data['tracker']).toEqual({ __error: 'simulated jsroot RNTuple reader failure' });
 
     rntuple.rntupleProcess.mockImplementation(original);
+  });
+
+  it('splits upstream hits into RNTupleDtar and RNTupleHaloMon by fVID', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+
+    const dtarGroup = group.children.find((child) => child.name === 'RNTupleDtar')!;
+    const haloGroup = group.children.find((child) => child.name === 'RNTupleHaloMon')!;
+
+    expect(dtarGroup).toBeDefined();
+    expect(dtarGroup.children).toHaveLength(1);
+    expect(haloGroup).toBeDefined();
+    expect(haloGroup.children).toHaveLength(2);
+  });
+
+  it('colors DTAR and halo-monitor hits with a fixed accent color, not by pdgid', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+
+    const dtarGroup = group.children.find((child) => child.name === 'RNTupleDtar')!;
+    const haloGroup = group.children.find((child) => child.name === 'RNTupleHaloMon')!;
+
+    // The two halo-monitor hits have different pdgids (13 and 211) but must
+    // still share the same accent color, since the useful signal here is
+    // which detector was hit, not particle species.
+    const [dtarHit] = dtarGroup.children as any[];
+    const [haloHit1, haloHit2] = haloGroup.children as any[];
+    expect(haloHit1.material.color.getHex()).toBe(haloHit2.material.color.getHex());
+    // DTAR and halo accent colors must be distinct from each other.
+    expect(dtarHit.material.color.getHex()).not.toBe(haloHit1.material.color.getHex());
+  });
+
+  it('computes haloTrackIds as halo-monitor tracks that never hit the ATAR', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+
+    // trackID 5 hit both the halo monitor and the ATAR - not a candidate.
+    // trackID 7 only hit the halo monitor - a genuine "missed the target" candidate.
+    expect(group.userData['haloTrackIds']).toEqual(new Set([7]));
+  });
+
+  it('handles events with no upstream field gracefully', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    expect(group.children.find((child) => child.name === 'RNTupleDtar')).toBeUndefined();
+    expect(group.children.find((child) => child.name === 'RNTupleHaloMon')).toBeUndefined();
+    expect(group.userData['haloTrackIds']).toEqual(new Set());
   });
 });

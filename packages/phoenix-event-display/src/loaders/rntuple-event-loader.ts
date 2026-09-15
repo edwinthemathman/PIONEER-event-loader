@@ -129,6 +129,31 @@ interface PIMCCaloRaw {
 // sits alongside.
 const CALO_HIT_SIZE = 4;
 
+/**
+ * MC-truth upstream detector hit (DTAR + halo monitor, subset of PIONEER's
+ * PIMCUpstream class). Unlike tracker/atar which are step-by-step hits,
+ * upstream represents individual particles entering the DTAR or halo monitor
+ * detectors. Positions are global Cartesian like tracker/atar. The fVID field
+ * identifies which detector: 'd' (100) = DTAR, 'h' (104) = halo monitor.
+ * fTID is Geant4 track ID for cross-referencing with ATAR hits.
+ */
+interface PIMCUpstream {
+  fPos0_x: number;
+  fPos0_y: number;
+  fPos0_z: number;
+  fPos1_x: number;
+  fPos1_y: number;
+  fPos1_z: number;
+  fTime: number;
+  fPID: number;
+  fVID: number; // Detector: 100='d' (DTAR), 104='h' (halo), etc.
+  fTID?: number; // Track ID for ATAR cross-reference
+}
+
+const DTAR_DETECTOR_ID = 100; // ASCII 'd'
+const HALO_DETECTOR_ID = 104; // ASCII 'h'
+const UPSTREAM_HIT_SIZE = 2;
+
 // Rough PDGID -> color mapping for the particles that actually show up in
 // PIONEER's Michel/pienu samples (matches the color choices used in the
 // reference notebook, packages/phoenix-pioneer/alter-geometry-for-display/
@@ -287,6 +312,7 @@ export class RntupleEventLoader extends EventDataLoader {
     const restore = RntupleEventLoader.patchAllRVecs(tuple.builder!.fieldDescriptors);
     let trackerHits: PIMCTracker[] = [];
     let atarHits: PIMCAtar[] = [];
+    let upstreamHits: PIMCUpstream[] = [];
     // "calo" is a plain struct field (MakeField<PIMCCalo>), not RVec<T> like
     // tracker/atar, so it isn't touched by patchAllRVecs() above - its
     // std::vector members are already a type jsroot's RNTuple reader
@@ -297,10 +323,12 @@ export class RntupleEventLoader extends EventDataLoader {
       selector.addBranch('tracker', 'tracker');
       selector.addBranch('atar', 'atar');
       selector.addBranch('calo', 'calo');
+      selector.addBranch('upstream', 'upstream');
       selector.Process = function () {
         trackerHits = this.tgtobj.tracker as PIMCTracker[];
         atarHits = this.tgtobj.atar as PIMCAtar[];
         caloRaw = this.tgtobj.calo as PIMCCaloRaw;
+        upstreamHits = (this.tgtobj.upstream ?? []) as PIMCUpstream[];
       };
       await rntupleProcess(tuple, selector, { firstentry: entry, numentries: 1 });
     } finally {
@@ -317,6 +345,7 @@ export class RntupleEventLoader extends EventDataLoader {
       name: string,
       hits: Array<{ pdgid: number; time: number; edep?: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>,
       radius?: number | ((hit: { edep?: number }) => number),
+      colorOverride?: Color,
     ) => {
       const collectionGroup = new Group();
       collectionGroup.name = name;
@@ -326,7 +355,12 @@ export class RntupleEventLoader extends EventDataLoader {
       for (const hit of hits) {
         const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
         const actualRadius = typeof radius === 'function' ? radius(hit) : radius;
-        const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor), actualRadius);
+        // colorOverride is used for collections where the useful signal is
+        // which detector was hit (e.g. DTAR vs. halo monitor), not particle
+        // species - passing it skips the per-hit colorForPdgId() lookup so
+        // the whole collection reads as one visually distinct accent color.
+        const color = colorOverride ?? colorForPdgId(hit.pdgid, fallbackColor);
+        const track = buildTrack(points, color, actualRadius);
         track.userData['time'] = hit.time;
         track.userData['pdgid'] = hit.pdgid;
         if (hit.edep !== undefined) {
@@ -485,9 +519,69 @@ export class RntupleEventLoader extends EventDataLoader {
       eventGroup.add(collectionGroup);
     }
 
-    if (trackerHits.length > 0 || atarHits.length > 0 || caloShowerCount > 0) {
+    // Render upstream detectors (DTAR + halo monitor) - split by detector ID
+    if (upstreamHits.length > 0) {
+      const dtarHits = upstreamHits.filter((h) => h.fVID === DTAR_DETECTOR_ID);
+      const haloHits = upstreamHits.filter((h) => h.fVID === HALO_DETECTOR_ID);
+
+      // Dedicated accent colors for each upstream detector (not pdgid-based)
+      const dtarColor = new Color(0xffff00); // Yellow for DTAR
+      const haloColor = new Color(0xff00ff); // Magenta for halo monitor
+
+      // Render DTAR hits
+      if (dtarHits.length > 0) {
+        const dtarHitsFormatted = dtarHits.map((h) => ({
+          pdgid: h.fPID,
+          time: h.fTime,
+          x0: h.fPos0_x,
+          y0: h.fPos0_y,
+          z0: h.fPos0_z,
+          x1: h.fPos1_x,
+          y1: h.fPos1_y,
+          z1: h.fPos1_z,
+        }));
+        addCollection('RNTupleDtar', dtarHitsFormatted, UPSTREAM_HIT_SIZE, dtarColor);
+        for (const hit of dtarHitsFormatted) {
+          minTime = Math.min(minTime, hit.time);
+          maxTime = Math.max(maxTime, hit.time);
+        }
+      }
+
+      // Render halo monitor hits
+      if (haloHits.length > 0) {
+        const haloHitsFormatted = haloHits.map((h) => ({
+          pdgid: h.fPID,
+          time: h.fTime,
+          x0: h.fPos0_x,
+          y0: h.fPos0_y,
+          z0: h.fPos0_z,
+          x1: h.fPos1_x,
+          y1: h.fPos1_y,
+          z1: h.fPos1_z,
+        }));
+        addCollection('RNTupleHaloMon', haloHitsFormatted, UPSTREAM_HIT_SIZE, haloColor);
+        for (const hit of haloHitsFormatted) {
+          minTime = Math.min(minTime, hit.time);
+          maxTime = Math.max(maxTime, hit.time);
+        }
+      }
+    }
+
+    if (trackerHits.length > 0 || atarHits.length > 0 || caloShowerCount > 0 || upstreamHits.length > 0) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
     }
+
+    // "Didn't go through ATAR" cross-reference: halo-monitor hits whose
+    // track never shows up in the ATAR are candidate beam-halo particles
+    // that missed the target entirely - exposed as a query for the UI
+    // rather than baked into the 3D scene, since it's fundamentally a set
+    // operation over track IDs, not a rendering decision.
+    const haloTrackIds = new Set(
+      upstreamHits.filter((h) => h.fVID === HALO_DETECTOR_ID && h.fTID !== undefined).map((h) => h.fTID!),
+    );
+    const atarTrackIds = new Set(atarHits.map((h) => h.trackID));
+    const haloOnlyTrackIds = new Set([...haloTrackIds].filter((id) => !atarTrackIds.has(id)));
+    eventGroup.userData['haloTrackIds'] = haloOnlyTrackIds;
 
     return eventGroup;
   }

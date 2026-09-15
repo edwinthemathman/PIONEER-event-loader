@@ -236,6 +236,11 @@ export class EventDisplayService {
     return this.getEventDisplay().getAtarRenderMode();
   }
 
+  /** Track IDs of halo-monitor hits in the current event that never registered in the ATAR - candidate beam-halo particles that missed the target. */
+  getHaloTrackIds(): Set<number> {
+    return this.getEventDisplay().getHaloTrackIds();
+  }
+
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
   }

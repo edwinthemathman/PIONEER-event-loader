@@ -127,4 +127,25 @@ describe('EventDisplay', () => {
     // If we got here without errors, the API is wired correctly
     expect(true).toBe(true);
   });
+
+  it('getHaloTrackIds() reads the current event group\'s haloTrackIds userData', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new PhoenixLoader();
+    const data = {
+      '1/1': {
+        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
+      },
+    };
+    const group = await eventDisplay.loadEvent(data, '1/1', loader);
+    // PhoenixLoader doesn't populate haloTrackIds (only RntupleEventLoader
+    // does) - simulate it here to test EventDisplay's read side independently.
+    group.userData['haloTrackIds'] = new Set([7, 9]);
+
+    expect(eventDisplay.getHaloTrackIds()).toEqual(new Set([7, 9]));
+  });
+
+  it('getHaloTrackIds() returns an empty set when no event is loaded', () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    expect(eventDisplay.getHaloTrackIds()).toEqual(new Set());
+  });
 });
