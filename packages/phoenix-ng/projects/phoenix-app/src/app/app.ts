@@ -55,6 +55,7 @@ const DETECTOR_GEOMETRY_GROUP_NAMES = [
   'TrackerSupport',
   'HaloInstallation',
   'Cabling',
+  'AtarCenterLine',
 ];
 
 /** What the hover tooltip shows for whatever's currently under the cursor. */

@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3, Color, Line, BufferGeometry, LineBasicMaterial, BufferAttribute, LineDashedMaterial } from 'three';
+import { Group, Object3D, Vector3, Box3, Color, Line, BufferGeometry, BufferAttribute, LineDashedMaterial } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -9,7 +9,7 @@ import { LoadingManager } from './managers/loading-manager';
 import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
 import { EventDataLoader } from './loaders/event-data-loader';
-import { expandBoxExcludingFlagged } from './helpers/bounding-box';
+import { expandBoxExcludingFlagged, EXCLUDE_FROM_CAMERA_FIT } from './helpers/bounding-box';
 import { buildCrystalIndex } from './helpers/crystal-matcher';
 
 export type EventDataFormat = 'json' | 'root';
@@ -195,16 +195,14 @@ export class EventDisplay {
     // call is meant for switching detector files, not stacking them.
     // Callers that do want to layer geometry on top pass replace: false.
     if (options?.replace ?? true) {
+      // Also removes the ATAR center line, which lives in the geometry
+      // group (see addAtarCenterLine()) rather than directly on the scene.
       this.sceneManager.clearGeometry();
       // Clear ATAR LOD state when geometry changes
       this.atarBox = undefined;
       this.atarCenter = undefined;
       this.atarRadius = undefined;
       this.atarLodManualOverride = false;
-      if (this.atarCenterLine) {
-        this.sceneManager.getScene().remove(this.atarCenterLine);
-        this.atarCenterLine = undefined;
-      }
     }
     this.sceneManager.addGeometry(group, name);
 
@@ -352,16 +350,24 @@ export class EventDisplay {
     this.addAtarCenterLine();
   }
 
-  /** Adds a dotted crosshair through the ATAR center for depth perspective. */
+  /**
+   * Adds a dotted crosshair through the ATAR center for depth perspective.
+   * Lives in the geometry group (named 'AtarCenterLine') rather than
+   * directly on the scene, so the app's existing generic
+   * setGeometryVisibility()-based toggle mechanism (same one used for
+   * TrackerSupport/HaloInstallation/Cabling) can show/hide it with no
+   * bespoke API of its own.
+   */
   private addAtarCenterLine(): void {
     if (!this.atarCenter || this.atarRadius === undefined) {
       return;
     }
 
-    // Remove old center line if it exists
-    if (this.atarCenterLine) {
-      this.sceneManager.getScene().remove(this.atarCenterLine);
-    }
+    // Rebuilt every time the ATAR center is recomputed (e.g. a new
+    // geometry file loads), so carry over whatever visibility a user had
+    // already toggled instead of resetting to visible each time.
+    const wasVisible = this.atarCenterLine?.visible ?? true;
+    this.atarCenterLine?.parent?.remove(this.atarCenterLine);
 
     // Create a 3D dotted crosshair through the ATAR center
     const lineLength = this.atarRadius * 2;
@@ -388,10 +394,17 @@ export class EventDisplay {
       linewidth: 2,
     });
 
-    this.atarCenterLine = new Line(geometry, material);
-    this.atarCenterLine.name = 'AtarCenterLine';
-    this.atarCenterLine.computeLineDistances();
-    this.sceneManager.getScene().add(this.atarCenterLine);
+    const line = new Line(geometry, material);
+    line.computeLineDistances();
+    line.visible = wasVisible;
+    // Reference overlay, not real detector geometry - exclude it from
+    // camera-framing bounding-box math (see fitToObject()) so its fixed
+    // length can't push the auto-fit camera out further than the actual
+    // geometry warrants.
+    line.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
+
+    this.atarCenterLine = line;
+    this.sceneManager.addGeometry(line, 'AtarCenterLine');
   }
 
   /** Updates ATAR LOD visibility based on camera distance, respecting manual overrides. */
