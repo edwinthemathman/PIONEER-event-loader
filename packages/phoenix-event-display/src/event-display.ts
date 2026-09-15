@@ -50,6 +50,7 @@ export class EventDisplay {
   // Floor for focusOnCollection()'s camera distance, as a fraction of the
   // whole scene's own scale - see that method's doc comment.
   private readonly FOCUS_MIN_DISTANCE_FRACTION = 0.25;
+  private playbackSpeedMultiplier = 1;
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -358,5 +359,25 @@ export class EventDisplay {
     const eventDataGroup = this.sceneManager.getEventDataGroup();
     const lastEvent = eventDataGroup.children[eventDataGroup.children.length - 1];
     return (lastEvent?.userData['haloTrackIds'] as Set<number> | undefined) ?? new Set();
+  }
+
+  /** Gets the camera movement speed multiplier (1 = default). */
+  getCameraMoveSpeed(): number {
+    return this.controlsManager.getMoveSpeed();
+  }
+
+  /** Sets the camera movement speed (affects WASD flying speed). */
+  setCameraMoveSpeed(speed: number): void {
+    this.controlsManager.setMoveSpeed(speed);
+  }
+
+  /** Gets the playback speed multiplier (1 = default, 0.5 = half speed, 2 = double speed). */
+  getPlaybackSpeedMultiplier(): number {
+    return this.playbackSpeedMultiplier;
+  }
+
+  /** Sets the playback speed multiplier for particle animations. */
+  setPlaybackSpeedMultiplier(multiplier: number): void {
+    this.playbackSpeedMultiplier = Math.max(0.1, Math.min(5, multiplier)); // Clamp between 0.1x and 5x
   }
 }

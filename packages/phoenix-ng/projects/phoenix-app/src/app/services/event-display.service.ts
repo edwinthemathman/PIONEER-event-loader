@@ -190,4 +190,20 @@ export class EventDisplayService {
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
   }
+
+  getCameraMoveSpeed(): number {
+    return this.getEventDisplay().getCameraMoveSpeed();
+  }
+
+  setCameraMoveSpeed(speed: number): void {
+    this.getEventDisplay().setCameraMoveSpeed(speed);
+  }
+
+  getPlaybackSpeedMultiplier(): number {
+    return this.getEventDisplay().getPlaybackSpeedMultiplier();
+  }
+
+  setPlaybackSpeedMultiplier(multiplier: number): void {
+    this.getEventDisplay().setPlaybackSpeedMultiplier(multiplier);
+  }
 }

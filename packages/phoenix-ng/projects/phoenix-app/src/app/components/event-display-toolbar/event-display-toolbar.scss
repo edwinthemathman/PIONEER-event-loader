@@ -137,5 +137,34 @@
     display: inline-block;
   }
 
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    input[type='range'] {
+      width: 100px;
+      height: 4px;
+      margin: 0;
+      cursor: pointer;
+    }
+
+    span {
+      min-width: 40px;
+      text-align: right;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+  }
+
+  .atar-mode-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+  }
+
   flex-wrap: wrap;
 }

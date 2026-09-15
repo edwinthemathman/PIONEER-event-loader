@@ -44,6 +44,16 @@ export class ControlsManager {
     this.camera.updateProjectionMatrix();
   }
 
+  getMoveSpeed(): number {
+    return this.controls?.moveSpeed ?? 200;
+  }
+
+  setMoveSpeed(speed: number): void {
+    if (this.controls) {
+      this.controls.moveSpeed = speed;
+    }
+  }
+
   resetCamera(): void {
     const [x, y, z] = DEFAULT_CAMERA.position;
     this.camera.position.set(x, y, z);

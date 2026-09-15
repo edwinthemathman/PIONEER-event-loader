@@ -104,6 +104,8 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly hoveredParticle = signal<HoveredParticle | null>(null);
   protected readonly hoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
   protected readonly atarRenderMode = signal<'raw' | 'track'>('raw');
+  protected readonly cameraMoveSpeed = signal(200);
+  protected readonly playbackSpeedMultiplier = signal(1);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -161,6 +163,16 @@ export class App implements AfterViewInit, OnDestroy {
   onAtarRenderModeChanged(mode: 'raw' | 'track'): void {
     this.atarRenderMode.set(mode);
     this.eventDisplayService.setAtarRenderMode(mode);
+  }
+
+  onCameraMoveSpeedChanged(speed: number): void {
+    this.cameraMoveSpeed.set(speed);
+    this.eventDisplayService.setCameraMoveSpeed(speed);
+  }
+
+  onPlaybackSpeedMultiplierChanged(multiplier: number): void {
+    this.playbackSpeedMultiplier.set(multiplier);
+    this.eventDisplayService.setPlaybackSpeedMultiplier(multiplier);
   }
 
   onToggleGeometry(name: string): void {
@@ -323,7 +335,9 @@ export class App implements AfterViewInit, OnDestroy {
     if (!this.playing() || !range) {
       return;
     }
-    const t = Math.min((now - this.playStartTime) / PLAYBACK_DURATION_MS, 1);
+    const speedMultiplier = this.eventDisplayService.getEventDisplay().getPlaybackSpeedMultiplier();
+    const effectiveDuration = PLAYBACK_DURATION_MS / speedMultiplier;
+    const t = Math.min((now - this.playStartTime) / effectiveDuration, 1);
     this.applyTimeCutoff(this.cutoffForProgress(t, range));
     if (t >= 1) {
       this.playing.set(false);

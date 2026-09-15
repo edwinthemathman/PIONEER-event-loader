@@ -9,6 +9,7 @@ import {
   Output,
   ViewChild,
 } from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 
 export interface GeometryVisibilityOption {
   name: string;
@@ -47,7 +48,7 @@ export interface SpeciesCount {
  */
 @Component({
   selector: 'lib-event-display-toolbar',
-  imports: [],
+  imports: [DecimalPipe],
   templateUrl: './event-display-toolbar.html',
   styleUrl: './event-display-toolbar.scss',
 })
@@ -73,9 +74,15 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() speciesCounts: SpeciesCount[] = [];
   /** Current ATAR rendering mode ('raw' or 'track'). */
   @Input() atarRenderMode: 'raw' | 'track' = 'raw';
+  /** Camera movement speed multiplier. */
+  @Input() cameraMoveSpeed = 200;
+  /** Playback speed multiplier (1 = normal, 2 = 2x speed, etc). */
+  @Input() playbackSpeedMultiplier = 1;
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() focusAtar = new EventEmitter<void>();
+  @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
+  @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
@@ -107,6 +114,16 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     const select = event.target as HTMLSelectElement;
     const mode = select.value as 'raw' | 'track';
     this.atarRenderModeChanged.emit(mode);
+  }
+
+  onCameraMoveSpeedChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.cameraMoveSpeedChanged.emit(Number(input.value));
+  }
+
+  onPlaybackSpeedMultiplierChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.playbackSpeedMultiplierChanged.emit(Number(input.value));
   }
 
   onGeometryFileChange(event: Event): void {
