@@ -95,10 +95,10 @@ interface PIMCAtar {
   z1: number;
 }
 
-// ATAR hits are steps within one 0.2mm-pitch strip - much smaller than
-// buildTrack()'s default radius (tuned for tracker-scale detector
-// geometry), which would render every hit as an indistinct blob.
-const ATAR_HIT_RADIUS = 0.15;
+// ATAR hits are steps within one 0.2mm-pitch strip - use a small but visible
+// radius so they can be seen without completely dominating the view. Individual
+// steps are then scaled by edep to show energy deposition variations.
+const ATAR_HIT_RADIUS = 0.5;
 
 /**
  * MC-truth calo hit data (PIONEER's PIMCCalo class,
