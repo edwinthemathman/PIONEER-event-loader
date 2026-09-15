@@ -89,4 +89,77 @@ describe('ImportManager.loadGeometryFromRoot', () => {
     expect(detailed).toBeDefined();
     expect(proxy).toBeDefined();
   });
+
+  it('renames the tracker support structure and all halo-installation rings to shared, toggleable names', async () => {
+    // Real default-lyso.root names these "tracker_support_250000" and
+    // "Installation00_volume_600000".."Installation08_volume_600008" - both
+    // large structures that sit close around the ATAR and visually occlude
+    // it and the calorimeter crystals (confirmed live). Renaming them lets
+    // a user hide just these via SceneManager.setGeometryVisibility()
+    // rather than the single all-or-nothing top-level geometry toggle.
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const trackerSupport = new Object3D();
+      trackerSupport.name = 'tracker_support_250000';
+      root.add(trackerSupport);
+      for (const id of ['00_volume_600000', '01_volume_600001', '08_volume_600008']) {
+        const ring = new Object3D();
+        ring.name = `Installation${id}`;
+        root.add(ring);
+      }
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let trackerSupportCount = 0;
+    let haloInstallationCount = 0;
+    group.traverse((node) => {
+      if (node.name === 'TrackerSupport') trackerSupportCount++;
+      if (node.name === 'HaloInstallation') haloInstallationCount++;
+    });
+
+    expect(trackerSupportCount).toBe(1);
+    expect(haloInstallationCount).toBe(3);
+  });
+
+  it('renames cable/conduit meshes to a shared "Cabling" name and hides them by default', async () => {
+    // Real default-lyso.root names these "ins_out_14_459",
+    // "cond_out_14_559", "ins_4_100" etc - confirmed live to be what
+    // actually renders as an undifferentiated gray shell occluding the
+    // whole detector (not tracker_support or the halo installations,
+    // despite those being similarly large). Unlike TrackerSupport and
+    // HaloInstallation, these start hidden - pure engineering clutter with
+    // no physics meaning.
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      for (const name of ['ins_out_14_459', 'cond_out_14_559', 'ins_4_100', 'cond_4_100']) {
+        const cable = new Object3D();
+        cable.name = name;
+        root.add(cable);
+      }
+      // A name that merely starts with "ins"/"cond" but isn't the cabling
+      // pattern must not be swept up by the rename.
+      const unrelated = new Object3D();
+      unrelated.name = 'Installation00_volume_600000';
+      root.add(unrelated);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let cablingCount = 0;
+    let cablingVisibleCount = 0;
+    group.traverse((node) => {
+      if (node.name === 'Cabling') {
+        cablingCount++;
+        if (node.visible) cablingVisibleCount++;
+      }
+    });
+
+    expect(cablingCount).toBe(4);
+    expect(cablingVisibleCount).toBe(0);
+  });
 });

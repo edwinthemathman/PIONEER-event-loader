@@ -189,6 +189,43 @@ export class ImportManager {
       atarProxy.userData['atarBox'] = box;
     }
 
+    // Expose PIONEER's large support/enclosure structures as their own
+    // toggleable groups, separate from the single all-or-nothing top-level
+    // geometry toggle. Confirmed live against real geometry: these sit
+    // close around the ATAR and, being much larger (tens of units vs. the
+    // ATAR's sub-unit scale), visually dominate and occlude it and the
+    // calorimeter crystals from most camera angles - hiding just these
+    // (rather than the entire detector) is what actually lets a user see
+    // the ATAR/crystals/tracker sensors underneath.
+    const trackerSupport = this.findObjectByNamePrefix(cloned, 'tracker_support');
+    if (trackerSupport) {
+      trackerSupport.name = 'TrackerSupport';
+    }
+    // The 9 halo-monitor installation rings ("Installation00_volume_600000"
+    // .. "Installation08_volume_600008") share one toggleable identity -
+    // SceneManager.setGeometryVisibility() toggles every object with a
+    // given name, not just the first, so renaming all 9 to the same name
+    // is enough to show/hide them together as one group.
+    this.renameAllMatching(cloned, /^Installation\d+_volume_\d+$/, 'HaloInstallation');
+    // Cable/conduit routing ("ins_out_14_459", "cond_out_14_559", etc. -
+    // insulation/conductor, ~120 meshes total). The "_out" pair sits in a
+    // dense shell around the whole inner detector (~19 units each, ~21
+    // units from the origin) and was confirmed live to be what actually
+    // renders as an undifferentiated gray "sphere" occluding the ATAR,
+    // tracker, and calorimeter crystals - not tracker_support or the halo
+    // installations, which turned out not to be the culprit despite being
+    // similarly large. Unlike TrackerSupport/HaloInstallation, this starts
+    // hidden by default (pure engineering clutter, no physics meaning,
+    // always blocks every interesting component from outside) - set here,
+    // not just in the app layer's checkbox state, so the two stay in sync
+    // instead of the checkbox showing unchecked while cabling still renders.
+    this.renameAllMatching(cloned, /^(ins_out|cond_out|ins|cond)_\d+_\d+$/, 'Cabling');
+    cloned.traverse((node) => {
+      if (node.name === 'Cabling') {
+        node.visible = false;
+      }
+    });
+
     return group;
   }
 
@@ -257,6 +294,16 @@ export class ImportManager {
     }
 
     return result;
+  }
+
+  /** Renames every node whose name matches `pattern` to `newName`, so a group of sibling volumes can share one toggleable identity. */
+  private renameAllMatching(node: Object3D, pattern: RegExp, newName: string): void {
+    if (pattern.test(node.name)) {
+      node.name = newName;
+    }
+    for (const child of node.children) {
+      this.renameAllMatching(child, pattern, newName);
+    }
   }
 
   private findObjectByName(node: Object3D, name: string): Object3D | undefined {

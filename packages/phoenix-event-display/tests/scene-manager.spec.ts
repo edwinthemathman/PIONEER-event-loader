@@ -33,6 +33,26 @@ describe('SceneManager.setGeometryVisibility', () => {
     expect(mother.visible).toBe(true);
   });
 
+  it('toggles every object sharing a name, not just the first match - lets sibling volumes share one toggleable identity', () => {
+    const sceneManager = new SceneManager();
+    const top = new Group();
+    top.name = 'PIONEER Default LYSO';
+    const ring1 = new Object3D();
+    ring1.name = 'HaloInstallation';
+    const ring2 = new Object3D();
+    ring2.name = 'HaloInstallation';
+    const unrelated = new Object3D();
+    unrelated.name = 'TrackerSupport';
+    top.add(ring1, ring2, unrelated);
+    sceneManager.addGeometry(top, top.name);
+
+    sceneManager.setGeometryVisibility('HaloInstallation', false);
+
+    expect(ring1.visible).toBe(false);
+    expect(ring2.visible).toBe(false);
+    expect(unrelated.visible).toBe(true);
+  });
+
   it('does nothing if no object with that name exists', () => {
     const sceneManager = new SceneManager();
     expect(() => sceneManager.setGeometryVisibility('DoesNotExist', false)).not.toThrow();

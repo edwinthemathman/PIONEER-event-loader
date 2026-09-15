@@ -54,21 +54,22 @@ export class SceneManager {
   }
 
   /**
-   * Finds by name anywhere under the geometry group, not just among direct
-   * children - real ROOT geometry nests named sub-parts (e.g. "AtarDetailed"
-   * lives several levels inside the top-level detector group), so a
-   * direct-children-only search would silently no-op for those.
+   * Toggles every object with this name anywhere under the geometry group,
+   * not just a single direct child. Real ROOT geometry nests named
+   * sub-parts (e.g. "AtarDetailed" lives several levels inside the
+   * top-level detector group), so a direct-children-only search would
+   * silently no-op for those. Toggling *every* match (not just the first)
+   * lets several sibling volumes share one logical, toggleable identity -
+   * e.g. ImportManager renames all 9 of PIONEER's halo-monitor
+   * "Installation" rings to the shared name "HaloInstallation" so they can
+   * be shown/hidden together as one group.
    */
   setGeometryVisibility(name: string, visible: boolean): void {
-    let target: Object3D | undefined;
     this.geometries.traverse((node) => {
-      if (!target && node.name === name) {
-        target = node;
+      if (node.name === name) {
+        node.visible = visible;
       }
     });
-    if (target) {
-      target.visible = visible;
-    }
   }
 
   setAllGeometryVisibility(visible: boolean): void {
