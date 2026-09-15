@@ -71,8 +71,26 @@ export class EventDisplay {
       this.sceneManager.getEventDataGroup(),
     ]);
 
+    window.addEventListener('resize', this.onWindowResize);
+
     this.animate();
   }
+
+  /**
+   * Keeps the renderer's drawing buffer and the camera's aspect ratio in
+   * sync on every resize. Splitting these across two uncoordinated resize
+   * listeners (one per manager) previously left the camera's aspect stale
+   * after page load, so the scene appeared squashed/stretched to match the
+   * new canvas shape instead of resizing cleanly.
+   */
+  private onWindowResize = (): void => {
+    if (!this.container) {
+      return;
+    }
+    const { clientWidth, clientHeight } = this.container;
+    this.rendererManager.onResize(clientWidth, clientHeight);
+    this.controlsManager.onResize(clientWidth / clientHeight);
+  };
 
   private animate = (): void => {
     this.animationHandle = requestAnimationFrame(this.animate);
@@ -91,6 +109,7 @@ export class EventDisplay {
     if (this.animationHandle !== undefined) {
       cancelAnimationFrame(this.animationHandle);
     }
+    window.removeEventListener('resize', this.onWindowResize);
   }
 
   /** Adds detector geometry, either a declarative JSON description or a pre-built Object3D. */

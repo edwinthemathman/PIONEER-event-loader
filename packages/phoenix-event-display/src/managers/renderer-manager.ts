@@ -6,19 +6,12 @@ import { WebGLRenderer, Scene, Camera } from 'three';
  */
 export class RendererManager {
   private renderer?: WebGLRenderer;
-  private container?: HTMLElement;
 
   init(container: HTMLElement): void {
-    this.container = container;
-
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(this.renderer.domElement);
-
-    window.addEventListener('resize', () => {
-      this.onResize(this.container!.clientWidth, this.container!.clientHeight);
-    });
   }
 
   onResize(width: number, height: number): void {
