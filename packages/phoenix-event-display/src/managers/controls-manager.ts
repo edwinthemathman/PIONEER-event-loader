@@ -45,7 +45,7 @@ export class ControlsManager {
   }
 
   getMoveSpeed(): number {
-    return this.controls?.moveSpeed ?? 800;
+    return this.controls?.moveSpeed ?? 300;
   }
 
   setMoveSpeed(speed: number): void {
@@ -95,8 +95,13 @@ export class ControlsManager {
     const radius = Math.max(size.x, size.y, size.z) || 1;
     const distance = Math.max(radius * paddingFactor, minDistance);
 
-    this.camera.near = Math.max(distance / 1000, 0.01);
-    this.camera.far = distance * 100;
+    // Set near/far planes to minimize z-fighting at small scales. The ratio
+    // between far and near should be as small as practical while still showing
+    // the full scene; a ratio > 10000 causes precision loss and z-fighting.
+    // Use a tight ratio (10:1) that scales with distance, keeping near small
+    // for close inspection and far large enough for the whole scene.
+    this.camera.near = Math.max(distance / 100, 0.001);
+    this.camera.far = Math.max(distance * 10, 10);
     this.camera.updateProjectionMatrix();
 
     this.camera.position.set(center.x + distance, center.y + distance * 0.5, center.z + distance);

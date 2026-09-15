@@ -75,7 +75,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   /** Current ATAR rendering mode ('raw' or 'track'). */
   @Input() atarRenderMode: 'raw' | 'track' = 'raw';
   /** Camera movement speed multiplier. */
-  @Input() cameraMoveSpeed = 800;
+  @Input() cameraMoveSpeed = 300;
   /** Playback speed multiplier (1 = normal, 2 = 2x speed, etc). */
   @Input() playbackSpeedMultiplier = 1;
 

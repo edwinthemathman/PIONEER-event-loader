@@ -104,7 +104,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly hoveredParticle = signal<HoveredParticle | null>(null);
   protected readonly hoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
   protected readonly atarRenderMode = signal<'raw' | 'track'>('raw');
-  protected readonly cameraMoveSpeed = signal(800);
+  protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
