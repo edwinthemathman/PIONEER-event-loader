@@ -158,6 +158,8 @@ export class App implements AfterViewInit, OnDestroy {
 
   onFocusAtar(): void {
     this.eventDisplayService.focusOnCollection('RNTupleAtar');
+    // focusOnCollection adjusts camera speed based on object size; sync the slider
+    this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
   }
 
   onAtarRenderModeChanged(mode: 'raw' | 'track'): void {
