@@ -348,6 +348,37 @@ export class EventDisplay {
   }
 
   /**
+   * Returns the bounding box of the ATAR collection (rendered event data),
+   * useful for diagnosing coordinate-system mismatches between event data
+   * and geometry. If ATAR data is rendered at unexpected positions, comparing
+   * this box with the ATAR geometry's box can reveal whether they're in
+   * different frames or at different scales.
+   */
+  getAtarDataBounds(): Box3 | null {
+    const atarCollection = this.sceneManager.findObjectByName('RNTupleAtar');
+    if (!atarCollection) {
+      return null;
+    }
+    const box = new Box3();
+    expandBoxExcludingFlagged(box, atarCollection);
+    return box.isEmpty() ? null : box;
+  }
+
+  /**
+   * Returns the bounding box of the ATAR geometry (loaded from ROOT TGeoManager).
+   * Compare with getAtarDataBounds() to diagnose positioning mismatches.
+   */
+  getAtarGeometryBounds(): Box3 | null {
+    const atarDetailed = this.sceneManager.findObjectByName('AtarDetailed');
+    if (!atarDetailed) {
+      return null;
+    }
+    const box = new Box3();
+    expandBoxExcludingFlagged(box, atarDetailed);
+    return box.isEmpty() ? null : box;
+  }
+
+  /**
    * Track IDs of halo-monitor hits from the currently loaded event whose
    * track never registered a hit in the ATAR - candidate beam-halo particles
    * that missed the target. Computed by RntupleEventLoader.buildEventData()
