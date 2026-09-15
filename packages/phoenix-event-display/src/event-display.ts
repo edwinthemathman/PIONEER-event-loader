@@ -350,13 +350,19 @@ export class EventDisplay {
     this.addAtarCenterLine();
   }
 
+  // Hard cap on the center line's half-length (scene units), so a
+  // degenerate/near-zero ATAR radius can't be scaled up into an absurdly
+  // large or numerically unstable buffer - see addAtarCenterLine().
+  private readonly ATAR_CENTER_LINE_MAX_HALF_LENGTH = 1e4;
+
   /**
-   * Adds a dotted crosshair through the ATAR center for depth perspective.
-   * Lives in the geometry group (named 'AtarCenterLine') rather than
-   * directly on the scene, so the app's existing generic
-   * setGeometryVisibility()-based toggle mechanism (same one used for
-   * TrackerSupport/HaloInstallation/Cabling) can show/hide it with no
-   * bespoke API of its own.
+   * Adds a dotted line through the ATAR center along the beam (Z) axis,
+   * extended far enough past the ATAR itself to read as continuing off
+   * indefinitely, for depth perspective. Lives in the geometry group
+   * (named 'AtarCenterLine') rather than directly on the scene, so the
+   * app's existing generic setGeometryVisibility()-based toggle mechanism
+   * (same one used for TrackerSupport/HaloInstallation/Cabling) can
+   * show/hide it with no bespoke API of its own.
    */
   private addAtarCenterLine(): void {
     if (!this.atarCenter || this.atarRadius === undefined) {
@@ -369,28 +375,21 @@ export class EventDisplay {
     const wasVisible = this.atarCenterLine?.visible ?? true;
     this.atarCenterLine?.parent?.remove(this.atarCenterLine);
 
-    // Create a 3D dotted crosshair through the ATAR center
-    const lineLength = this.atarRadius * 2;
+    const halfLength = Math.min(
+      Math.max(this.atarRadius, 1e-6) * 200,
+      this.ATAR_CENTER_LINE_MAX_HALF_LENGTH,
+    );
     const geometry = new BufferGeometry();
-
-    // Three perpendicular lines: Z (vertical/beam), X, and Y
     const positions = new Float32Array([
-      // Z-axis (beam direction)
-      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z - lineLength,
-      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z + lineLength,
-      // X-axis
-      this.atarCenter.x - lineLength, this.atarCenter.y, this.atarCenter.z,
-      this.atarCenter.x + lineLength, this.atarCenter.y, this.atarCenter.z,
-      // Y-axis
-      this.atarCenter.x, this.atarCenter.y - lineLength, this.atarCenter.z,
-      this.atarCenter.x, this.atarCenter.y + lineLength, this.atarCenter.z,
+      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z - halfLength,
+      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z + halfLength,
     ]);
     geometry.setAttribute('position', new BufferAttribute(positions, 3));
 
     const material = new LineDashedMaterial({
       color: 0xFFFF00, // Bright yellow for visibility
-      dashSize: 0.5,
-      gapSize: 0.3,
+      dashSize: this.atarRadius * 0.05,
+      gapSize: this.atarRadius * 0.03,
       linewidth: 2,
     });
 
