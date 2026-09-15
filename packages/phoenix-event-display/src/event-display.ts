@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3 } from 'three';
+import { Group, Object3D, Vector3, Box3, Color } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -10,6 +10,7 @@ import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
 import { EventDataLoader } from './loaders/event-data-loader';
 import { expandBoxExcludingFlagged } from './helpers/bounding-box';
+import { buildCrystalIndex } from './helpers/crystal-matcher';
 
 export type EventDataFormat = 'json' | 'root';
 
@@ -109,6 +110,16 @@ export class EventDisplay {
     if ('setAtarRenderMode' in loader && typeof (loader as any).setAtarRenderMode === 'function') {
       (loader as any).setAtarRenderMode(this.atarRenderMode);
     }
+    // Pass crystal index and highlighting callback to the loader if it supports it
+    if ('setCrystalIndex' in loader && typeof (loader as any).setCrystalIndex === 'function') {
+      const crystalIndex = buildCrystalIndex(this.sceneManager.getGeometryGroup());
+      (loader as any).setCrystalIndex(crystalIndex);
+    }
+    if ('setCrystalHighlightCallback' in loader && typeof (loader as any).setCrystalHighlightCallback === 'function') {
+      (loader as any).setCrystalHighlightCallback((name: string, color: Color) => {
+        this.highlightCrystal(name, color);
+      });
+    }
     const group = await loader.buildEventData(rawSource, eventKey, this.colorManager);
     // Tell StateManager what collections just got added so the UI (e.g. a
     // sidebar of toggleable layers) can reflect what's actually on screen.
@@ -172,6 +183,7 @@ export class EventDisplay {
   }
 
   clearEvent(): void {
+    this.sceneManager.resetHighlightedCrystals();
     this.sceneManager.clearEventData();
     this.stateManager.clear();
   }
@@ -292,5 +304,13 @@ export class EventDisplay {
       this.atarLodManualOverride = true;
     }
     this.sceneManager.setGeometryVisibility(name, visible);
+  }
+
+  /**
+   * Highlights a calorimeter crystal by name with an emissive glow color.
+   * Delegates to SceneManager which handles caching original colors and restoration.
+   */
+  highlightCrystal(crystalName: string, glowColor: Color): void {
+    this.sceneManager.highlightCrystal(crystalName, glowColor);
   }
 }

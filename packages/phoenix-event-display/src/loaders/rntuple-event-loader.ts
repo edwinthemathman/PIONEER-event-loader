@@ -13,6 +13,7 @@ import { EventDataLoader } from './event-data-loader';
 import { ColorManager } from '../managers/color-manager';
 import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
+import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
 
 interface RootFieldDescriptor {
   fieldName: string;
@@ -120,6 +121,7 @@ interface PIMCCaloRaw {
   av_theta: number[];
   av_phi: number[];
   av_time: number[];
+  caloID?: number[]; // Optional if available in the RNTuple
 }
 
 // Calo showers are rendered as point markers (buildHit()), not lines - a
@@ -183,6 +185,8 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
 export class RntupleEventLoader extends EventDataLoader {
   private readonly entryIndexByKey = new Map<string, number>();
   private atarRenderMode: 'raw' | 'track' = 'raw';
+  private crystalIndex: CrystalInfo[] = [];
+  private crystalHighlightCallback?: (crystalName: string, color: Color) => void;
 
   /** Opens a .root file from a URL, a browser File, or an in-memory ArrayBuffer. */
   async openRootFile(source: string | File | ArrayBuffer): Promise<RootFile> {
@@ -196,6 +200,16 @@ export class RntupleEventLoader extends EventDataLoader {
 
   getAtarRenderMode(): 'raw' | 'track' {
     return this.atarRenderMode;
+  }
+
+  /** Provides the crystal index for calo hit matching and highlighting. */
+  setCrystalIndex(crystals: CrystalInfo[]): void {
+    this.crystalIndex = crystals;
+  }
+
+  /** Sets a callback to be called when a crystal should be highlighted. */
+  setCrystalHighlightCallback(callback: (crystalName: string, color: Color) => void): void {
+    this.crystalHighlightCallback = callback;
   }
 
   /**
@@ -439,10 +453,28 @@ export class RntupleEventLoader extends EventDataLoader {
         );
         const time = caloRaw.av_time[i];
         const pdgid = caloRaw.pdgid[i];
-        const hit = buildHit(position, colorForPdgId(pdgid, fallbackColor), CALO_HIT_SIZE);
+        const color = colorForPdgId(pdgid, fallbackColor);
+        const hit = buildHit(position, color, CALO_HIT_SIZE);
         hit.userData['time'] = time;
         hit.userData['pdgid'] = pdgid;
         collectionGroup.add(hit);
+
+        // Try to match and highlight the crystal this shower hit
+        if (this.crystalIndex.length > 0 && this.crystalHighlightCallback) {
+          let crystalName: string | null = null;
+          // Try direct caloID match first if available
+          if (caloRaw.caloID && caloRaw.caloID[i] !== undefined) {
+            crystalName = matchCrystalByIndex(caloRaw.caloID[i], this.crystalIndex);
+          }
+          // Fall back to geometric nearest-neighbor matching
+          if (!crystalName) {
+            crystalName = matchCrystal(position, this.crystalIndex);
+          }
+          if (crystalName) {
+            this.crystalHighlightCallback(crystalName, color);
+          }
+        }
+
         collectionMinTime = Math.min(collectionMinTime, time);
         collectionMaxTime = Math.max(collectionMaxTime, time);
         minTime = Math.min(minTime, time);

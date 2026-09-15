@@ -1,4 +1,4 @@
-import { Scene, Group, AmbientLight, DirectionalLight, Object3D } from 'three';
+import { Scene, Group, AmbientLight, DirectionalLight, Object3D, Color, Mesh, MeshLambertMaterial } from 'three';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 
 /**
@@ -128,5 +128,44 @@ export class SceneManager {
       search(this.eventData);
     }
     return found;
+  }
+
+  /**
+   * Highlights a calorimeter crystal by name with an emissive glow color.
+   * Caches the original material color on first touch so it can be restored later.
+   */
+  highlightCrystal(crystalName: string, glowColor: Color): void {
+    const crystal = this.findObjectByName(crystalName);
+    if (!crystal || !(crystal instanceof Mesh)) {
+      return;
+    }
+
+    const material = crystal.material;
+    if (!(material instanceof MeshLambertMaterial)) {
+      return;
+    }
+
+    // Cache original color if this is the first time we're touching it
+    if (!crystal.userData['originalColor']) {
+      crystal.userData['originalColor'] = material.emissive.getHex();
+    }
+
+    // Set emissive to create the glow effect
+    material.emissive.copy(glowColor);
+  }
+
+  /**
+   * Resets all highlighted crystals back to their original emissive colors.
+   * Called before loading a new event to clear highlights from the prior one.
+   */
+  resetHighlightedCrystals(): void {
+    this.geometries.traverse((node) => {
+      if (node instanceof Mesh && node.userData['originalColor'] !== undefined) {
+        const material = node.material;
+        if (material instanceof MeshLambertMaterial) {
+          material.emissive.setHex(node.userData['originalColor']);
+        }
+      }
+    });
   }
 }
