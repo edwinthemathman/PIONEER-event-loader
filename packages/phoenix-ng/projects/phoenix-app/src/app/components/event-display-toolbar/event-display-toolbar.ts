@@ -78,9 +78,11 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() cameraMoveSpeed = 300;
   /** Playback speed multiplier (1 = normal, 2 = 2x speed, etc). */
   @Input() playbackSpeedMultiplier = 1;
+  /** Name of the currently-focused detector part ('Atar'/'Tracker'/'Calorimeter'/'HaloMonitor'), or null - drives the active-button highlight. */
+  @Input() focusedPart: string | null = null;
 
   @Output() resetCamera = new EventEmitter<void>();
-  @Output() focusAtar = new EventEmitter<void>();
+  @Output() focusPart = new EventEmitter<string>();
   @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
   @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
   @Output() toggleGeometry = new EventEmitter<string>();
@@ -102,8 +104,8 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     this.resetCamera.emit();
   }
 
-  onFocusAtar(): void {
-    this.focusAtar.emit();
+  onFocusPart(part: string): void {
+    this.focusPart.emit(part);
   }
 
   onToggleGeometry(name: string): void {

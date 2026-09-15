@@ -17,7 +17,7 @@ jest.mock('jsroot/geom', () => ({
   }),
 }));
 
-import { Group, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, Object3D } from 'three';
+import { Group, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three';
 import { EventDisplay } from '../src/event-display';
 import { EventDataLoader } from '../src/loaders/event-data-loader';
 import { ColorManager } from '../src/managers/color-manager';
@@ -165,5 +165,75 @@ describe('EventDisplay', () => {
     // own ~200-unit span, i.e. at least ~50 units away - nowhere near the
     // ~0.0018 distance fitting to the tiny object alone would produce.
     expect(eventDisplay.controlsManager.getCamera().position.length()).toBeGreaterThan(10);
+  });
+
+  describe('focusOnPart() / clearPartFocus()', () => {
+    function setUpDetectorParts(eventDisplay: EventDisplay): Record<string, Mesh> {
+      const names: Record<string, number> = {
+        AtarDetailed: 0.15,
+        AtarProxy: 0.25,
+        TrackerLayers: 0.3,
+        CrystalShell: 0.3,
+        HaloInstallation: 1,
+      };
+      const wrapper = new Group();
+      const meshes: Record<string, Mesh> = {};
+      for (const [name, opacity] of Object.entries(names)) {
+        const mesh = new Mesh(new BoxGeometry(10, 10, 10), new MeshLambertMaterial({ opacity }));
+        mesh.name = name;
+        wrapper.add(mesh);
+        meshes[name] = mesh;
+      }
+      eventDisplay.sceneManager.addGeometry(wrapper, 'PIONEER');
+      return meshes;
+    }
+
+    const ALL_GROUPS = ['AtarDetailed', 'AtarProxy', 'TrackerLayers', 'CrystalShell', 'HaloInstallation'];
+
+    it('leaves the focused part at its own baseline opacity and dims every sibling group relative to theirs', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const meshes = setUpDetectorParts(eventDisplay);
+
+      eventDisplay.focusOnPart('Tracker', ALL_GROUPS);
+
+      expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
+      expect((meshes['CrystalShell'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3 * 0.2);
+      expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1 * 0.2);
+      expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15 * 0.2);
+      expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25 * 0.2);
+    });
+
+    it('leaves both ATAR LOD groups (AtarDetailed and AtarProxy) undimmed when Atar is focused', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const meshes = setUpDetectorParts(eventDisplay);
+
+      eventDisplay.focusOnPart('Atar', ALL_GROUPS);
+
+      expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
+      expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25);
+      expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3 * 0.2);
+    });
+
+    it('is a no-op for an unknown part name', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const meshes = setUpDetectorParts(eventDisplay);
+
+      expect(() => eventDisplay.focusOnPart('NotAPart', ALL_GROUPS)).not.toThrow();
+      expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
+    });
+
+    it('clearPartFocus() restores every group to its own original baseline, not a flat 1.0', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const meshes = setUpDetectorParts(eventDisplay);
+
+      eventDisplay.focusOnPart('Calorimeter', ALL_GROUPS);
+      eventDisplay.clearPartFocus(ALL_GROUPS);
+
+      expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
+      expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25);
+      expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
+      expect((meshes['CrystalShell'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
+      expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1);
+    });
   });
 });

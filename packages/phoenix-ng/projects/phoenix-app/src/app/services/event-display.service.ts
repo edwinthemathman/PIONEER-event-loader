@@ -174,6 +174,14 @@ export class EventDisplayService {
     this.getEventDisplay().focusOnCollection(name);
   }
 
+  focusOnPart(part: string, allGeometryGroupNames: string[]): void {
+    this.getEventDisplay().focusOnPart(part, allGeometryGroupNames);
+  }
+
+  clearPartFocus(allGeometryGroupNames: string[]): void {
+    this.getEventDisplay().clearPartFocus(allGeometryGroupNames);
+  }
+
   setAtarRenderMode(mode: 'raw' | 'track'): void {
     this.getEventDisplay().setAtarRenderMode(mode);
   }

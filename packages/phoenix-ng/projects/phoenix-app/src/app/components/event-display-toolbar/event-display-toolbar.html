@@ -1,136 +1,146 @@
 <div class="toolbar">
-  <button type="button" (click)="onResetCamera()">Reset camera</button>
-  <button type="button" (click)="onFocusAtar()">Focus ATAR</button>
+  <div class="toolbar-section">
+    <button type="button" (click)="onResetCamera()">Reset camera</button>
 
-  @if (geometryFiles.length) {
-    <label class="geometry-file-select">
-      Detector geometry
-      <select [value]="selectedGeometryFile" (change)="onGeometryFileChange($event)">
-        @for (file of geometryFiles; track file.path) {
-          <option [value]="file.path">{{ file.label }}</option>
-        }
-      </select>
-    </label>
-  }
+    <div class="focus-group" role="group" aria-label="Focus on detector part">
+      <button type="button" [class.active]="focusedPart === 'Atar'" (click)="onFocusPart('Atar')">ATAR</button>
+      <button type="button" [class.active]="focusedPart === 'Tracker'" (click)="onFocusPart('Tracker')">Tracker</button>
+      <button type="button" [class.active]="focusedPart === 'Calorimeter'" (click)="onFocusPart('Calorimeter')">Calorimeter</button>
+      <button type="button" [class.active]="focusedPart === 'HaloMonitor'" (click)="onFocusPart('HaloMonitor')">Halo Monitor</button>
+    </div>
 
-  @if (eventKeys.length > 0) {
-    <label class="atar-mode-toggle">
-      ATAR mode
-      <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
-        <option value="raw">Raw hits</option>
-        <option value="track">Inferred tracks</option>
-      </select>
-    </label>
-  }
-
-  <label class="speed-control">
-    Camera speed
-    <input
-      type="range"
-      min="0"
-      max="1000"
-      step="50"
-      [value]="cameraMoveSpeed"
-      (change)="onCameraMoveSpeedChange($event)"
-    />
-    <span>{{ cameraMoveSpeed }}</span>
-  </label>
-
-  @if (eventKeys.length > 0) {
     <label class="speed-control">
-      Playback speed
+      Camera speed
       <input
         type="range"
-        min="0.1"
-        max="5"
-        step="0.1"
-        [value]="playbackSpeedMultiplier"
-        (change)="onPlaybackSpeedMultiplierChange($event)"
+        min="0"
+        max="1000"
+        step="50"
+        [value]="cameraMoveSpeed"
+        (change)="onCameraMoveSpeedChange($event)"
       />
-      <span>{{ (playbackSpeedMultiplier * 100) | number: '1.0-0' }}%</span>
+      <span>{{ cameraMoveSpeed }}</span>
     </label>
-  }
+  </div>
 
-  @for (geometry of geometries; track geometry.name) {
-    <label class="geometry-toggle">
-      <input
-        type="checkbox"
-        [checked]="geometry.visible"
-        (change)="onToggleGeometry(geometry.name)"
-      />
-      {{ geometry.name }}
-    </label>
-  }
-
-  @if (simulationFiles.length) {
-    <label class="geometry-file-select">
-      Simulation
-      <select (change)="onSimulationFileChange($event)">
-        <option value="" selected disabled>Load a simulation…</option>
-        @for (file of simulationFiles; track file.path) {
-          <option [value]="file.path">{{ file.label }}</option>
-        }
-      </select>
-    </label>
-  }
-
-  <label class="file-input">
-    Load event file
-    <input type="file" accept=".root" (change)="onFileInputChange($event)" />
-  </label>
-
-  @if (eventKeys.length) {
-    <div class="event-select">
-      <button type="button" class="event-nav" (click)="onPrevEvent()" [disabled]="currentEventIndex === 0">‹</button>
-      <label>
-        Event {{ currentEventIndex + 1 }} / {{ eventKeys.length }}
-        <select [value]="currentEventIndex" (change)="onEventIndexChange($event)">
-          @for (key of eventKeys; track key; let i = $index) {
-            <option [value]="i">{{ key }}</option>
+  <div class="toolbar-section">
+    @if (geometryFiles.length) {
+      <label class="geometry-file-select">
+        Detector geometry
+        <select [value]="selectedGeometryFile" (change)="onGeometryFileChange($event)">
+          @for (file of geometryFiles; track file.path) {
+            <option [value]="file.path">{{ file.label }}</option>
           }
         </select>
       </label>
-      <button type="button" class="event-nav" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
-      <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide data' : 'Show data' }}</button>
-    </div>
-  }
+    }
 
-  @if (timeRange) {
-    <div class="time-scrubber">
-      <button type="button" class="play-toggle" (click)="onPlayToggled()" [attr.aria-label]="playing ? 'Pause' : 'Play'">
-        {{ playing ? '⏸' : '▶' }}
-      </button>
-      <label
-        class="activity-toggle"
-        title="Pace playback by how many hits have appeared instead of real nanoseconds - dense bursts (like the initial pion decay) play out visibly, and long quiet gaps (like waiting for a muon to decay) are skipped through quickly."
-      >
-        <input type="checkbox" [checked]="activityScaled" (change)="onActivityScaledChange($event)" />
-        By activity
+    @for (geometry of geometries; track geometry.name) {
+      <label class="geometry-toggle">
+        <input
+          type="checkbox"
+          [checked]="geometry.visible"
+          (change)="onToggleGeometry(geometry.name)"
+        />
+        {{ geometry.name }}
       </label>
-      <label>
-        Time cutoff ({{ timeCutoff }} ns)
-        <span class="scrub-track">
-          <canvas #histogram class="scrub-histogram"></canvas>
-          <input
-            type="range"
-            [min]="timeRange.min"
-            [max]="timeRange.max"
-            [step]="(timeRange.max - timeRange.min) / 200"
-            [value]="timeCutoff"
-            (input)="onTimeCutoffInput($event)"
-          />
-        </span>
+    }
+  </div>
+
+  <div class="toolbar-section">
+    @if (eventKeys.length > 0) {
+      <label class="atar-mode-toggle">
+        ATAR mode
+        <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
+          <option value="raw">Raw hits</option>
+          <option value="track">Inferred tracks</option>
+        </select>
       </label>
-      @if (speciesCounts.length) {
-        <span class="species-legend">
-          @for (species of speciesCounts; track species.pdgid) {
-            <span class="species-chip">
-              <span class="swatch" [style.background]="species.color"></span>
-              {{ species.label }} {{ species.visible }}/{{ species.total }}
-            </span>
+
+      <label class="speed-control">
+        Playback speed
+        <input
+          type="range"
+          min="0.1"
+          max="5"
+          step="0.1"
+          [value]="playbackSpeedMultiplier"
+          (change)="onPlaybackSpeedMultiplierChange($event)"
+        />
+        <span>{{ (playbackSpeedMultiplier * 100) | number: '1.0-0' }}%</span>
+      </label>
+    }
+
+    @if (simulationFiles.length) {
+      <label class="geometry-file-select">
+        Simulation
+        <select (change)="onSimulationFileChange($event)">
+          <option value="" selected disabled>Load a simulation…</option>
+          @for (file of simulationFiles; track file.path) {
+            <option [value]="file.path">{{ file.label }}</option>
           }
-        </span>
-      }
-    </div>
-  }
+        </select>
+      </label>
+    }
+
+    <label class="file-input">
+      Load event file
+      <input type="file" accept=".root" (change)="onFileInputChange($event)" />
+    </label>
+
+    @if (eventKeys.length) {
+      <div class="event-select">
+        <button type="button" class="event-nav" (click)="onPrevEvent()" [disabled]="currentEventIndex === 0">‹</button>
+        <label>
+          Event {{ currentEventIndex + 1 }} / {{ eventKeys.length }}
+          <select [value]="currentEventIndex" (change)="onEventIndexChange($event)">
+            @for (key of eventKeys; track key; let i = $index) {
+              <option [value]="i">{{ key }}</option>
+            }
+          </select>
+        </label>
+        <button type="button" class="event-nav" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
+        <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide data' : 'Show data' }}</button>
+      </div>
+    }
+
+    @if (timeRange) {
+      <div class="time-scrubber">
+        <button type="button" class="play-toggle" (click)="onPlayToggled()" [attr.aria-label]="playing ? 'Pause' : 'Play'">
+          {{ playing ? '⏸' : '▶' }}
+        </button>
+        <label
+          class="activity-toggle"
+          title="Pace playback by how many hits have appeared instead of real nanoseconds - dense bursts (like the initial pion decay) play out visibly, and long quiet gaps (like waiting for a muon to decay) are skipped through quickly."
+        >
+          <input type="checkbox" [checked]="activityScaled" (change)="onActivityScaledChange($event)" />
+          By activity
+        </label>
+        <label>
+          Time cutoff ({{ timeCutoff }} ns)
+          <span class="scrub-track">
+            <canvas #histogram class="scrub-histogram"></canvas>
+            <input
+              type="range"
+              [min]="timeRange.min"
+              [max]="timeRange.max"
+              [step]="(timeRange.max - timeRange.min) / 200"
+              [value]="timeCutoff"
+              (input)="onTimeCutoffInput($event)"
+            />
+          </span>
+        </label>
+        @if (speciesCounts.length) {
+          <span class="species-legend">
+            @for (species of speciesCounts; track species.pdgid) {
+              <span class="species-chip">
+                <span class="swatch" [style.background]="species.color"></span>
+                {{ species.label }} {{ species.visible }}/{{ species.total }}
+              </span>
+            }
+          </span>
+        }
+      </div>
+    }
+  </div>
 </div>

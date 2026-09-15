@@ -1,4 +1,14 @@
-import { Scene, Group, AmbientLight, DirectionalLight, Object3D, Color, Mesh, MeshLambertMaterial } from 'three';
+import {
+  Scene,
+  Group,
+  AmbientLight,
+  DirectionalLight,
+  Object3D,
+  Color,
+  Mesh,
+  MeshLambertMaterial,
+  MeshBasicMaterial,
+} from 'three';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 
 /**
@@ -74,6 +84,43 @@ export class SceneManager {
 
   setAllGeometryVisibility(visible: boolean): void {
     this.geometries.visible = visible;
+  }
+
+  /**
+   * Scales every mesh under a named top-level group toward its own cached
+   * baseline opacity by `factor` (1 = full baseline/"undimmed", <1 =
+   * dimmed) - used to visually de-emphasize unfocused detector parts
+   * without hiding them (see EventDisplay.focusOnPart()). Groups that
+   * already render translucent by design (e.g. AtarDetailed at 0.15,
+   * TrackerLayers/CrystalShell at 0.3 - see ImportManager) must dim/
+   * restore relative to their own baseline, not snap to a hardcoded 1.0.
+   * The baseline is cached in userData on first touch so repeated calls
+   * always multiply from the true original opacity instead of compounding
+   * against an already-dimmed value. Matches setGeometryVisibility()'s
+   * traverse-by-name idiom, so it works identically whether `name` names
+   * a single Mesh (e.g. TrackerLayers) or a Group whose meshes are nested
+   * children (e.g. AtarDetailed).
+   */
+  setGeometryOpacityFactor(name: string, factor: number): void {
+    this.geometries.traverse((node) => {
+      if (node.name !== name) {
+        return;
+      }
+      node.traverse((child) => {
+        if (!(child instanceof Mesh)) {
+          return;
+        }
+        const material = child.material;
+        if (!(material instanceof MeshLambertMaterial) && !(material instanceof MeshBasicMaterial)) {
+          return;
+        }
+        if (child.userData['baseOpacity'] === undefined) {
+          child.userData['baseOpacity'] = material.opacity;
+        }
+        material.opacity = (child.userData['baseOpacity'] as number) * factor;
+        material.transparent = true;
+      });
+    });
   }
 
   /**

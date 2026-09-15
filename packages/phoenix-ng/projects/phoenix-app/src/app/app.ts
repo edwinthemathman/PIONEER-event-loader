@@ -37,6 +37,26 @@ const PDGID_LABELS: Record<number, string> = {
 
 const PLAYBACK_DURATION_MS = 6000;
 
+/**
+ * Fixed top-level geometry-group names ImportManager always produces,
+ * independent of which ROOT geometry file is loaded. Used both as the
+ * name list in selectGeometryFile()'s visibility-checkbox state and as
+ * the "every group" argument to focusOnPart()/clearPartFocus(). Does NOT
+ * include the loaded file's own wrapper group name (added separately per
+ * file as `label` below) - that Group contains every name below as a
+ * descendant, so dimming/restoring it too would redundantly re-touch
+ * every mesh a second time after these per-group entries were just set.
+ */
+const DETECTOR_GEOMETRY_GROUP_NAMES = [
+  'AtarDetailed',
+  'AtarProxy',
+  'TrackerLayers',
+  'CrystalShell',
+  'TrackerSupport',
+  'HaloInstallation',
+  'Cabling',
+];
+
 /** What the hover tooltip shows for whatever's currently under the cursor. */
 interface HoveredParticle {
   label: string;
@@ -106,6 +126,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly atarRenderMode = signal<'raw' | 'track'>('raw');
   protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
+  protected readonly focusedPart = signal<string | null>(null);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -153,12 +174,15 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   onResetCamera(): void {
+    this.focusedPart.set(null);
     this.eventDisplayService.resetCamera();
+    this.eventDisplayService.clearPartFocus(DETECTOR_GEOMETRY_GROUP_NAMES);
   }
 
-  onFocusAtar(): void {
-    this.eventDisplayService.focusOnCollection('RNTupleAtar');
-    // focusOnCollection adjusts camera speed based on object size; sync the slider
+  onFocusPart(part: string): void {
+    this.focusedPart.set(part);
+    this.eventDisplayService.focusOnPart(part, DETECTOR_GEOMETRY_GROUP_NAMES);
+    // focusOnPart adjusts camera speed based on object size; sync the slider
     this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
   }
 
@@ -201,15 +225,10 @@ export class App implements AfterViewInit, OnDestroy {
     // physics components (hermetic design). TrackerSupport and
     // HaloInstallation default visible, matching prior behavior. Cabling
     // defaults hidden - confirmed live to be pure engineering clutter.
+    const defaultHidden = new Set(['AtarProxy', 'Cabling']);
     this.geometries.set([
       { name: label, visible: true },
-      { name: 'AtarDetailed', visible: true },
-      { name: 'AtarProxy', visible: false },
-      { name: 'TrackerLayers', visible: true },
-      { name: 'CrystalShell', visible: true },
-      { name: 'TrackerSupport', visible: true },
-      { name: 'HaloInstallation', visible: true },
-      { name: 'Cabling', visible: false },
+      ...DETECTOR_GEOMETRY_GROUP_NAMES.map((name) => ({ name, visible: !defaultHidden.has(name) })),
     ]);
   }
 

@@ -17,6 +17,40 @@
     cursor: pointer;
   }
 
+  .toolbar-section {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-left: 10px;
+    border-left: 1px solid rgba(255, 255, 255, 0.25);
+
+    &:first-child {
+      padding-left: 0;
+      border-left: none;
+    }
+  }
+
+  .focus-group {
+    display: flex;
+    gap: 4px;
+
+    button {
+      padding: 3px 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1.4;
+
+      &.active {
+        background: rgba(255, 255, 255, 0.3);
+        border-color: rgba(255, 255, 255, 0.6);
+      }
+    }
+  }
+
   .geometry-toggle,
   .file-input,
   .geometry-file-select {
