@@ -157,6 +157,30 @@ export class ImportManager {
         }
       });
 
+      // Expose the ATAR's 24 real sandwich layers ("atar_sandwich_layer_N_<id>",
+      // same volume-ID-suffix convention as atar_container_box above) as a
+      // stable AtarLayer{N} naming convention, so EventDisplay can address
+      // them individually for the exploded-layer view and per-layer
+      // highlight slider. Cache each layer's real local z (for explode/
+      // restore) and world-space z-range (for correlating ATAR hits to a
+      // layer) here, once, from the undisturbed geometry - before anything
+      // ever moves a layer via setAtarExploded().
+      cloned.updateMatrixWorld(true);
+      const ATAR_LAYER_NAME_PATTERN = /^atar_sandwich_layer_(\d+)_\d+$/;
+      atarDetailed.traverse((node) => {
+        const match = node.name.match(ATAR_LAYER_NAME_PATTERN);
+        if (!match) {
+          return;
+        }
+        node.name = `AtarLayer${match[1]}`;
+        node.userData['baseLocalZ'] = node.position.z;
+        const layerBox = new Box3();
+        expandBoxExcludingFlagged(layerBox, node);
+        if (!layerBox.isEmpty()) {
+          node.userData['worldZRange'] = { min: layerBox.min.z, max: layerBox.max.z };
+        }
+      });
+
       // Compute bounding box for the detailed geometry
       const box = new Box3();
       expandBoxExcludingFlagged(box, atarDetailed);

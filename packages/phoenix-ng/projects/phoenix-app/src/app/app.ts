@@ -8,6 +8,7 @@ import {
   SpeciesCount,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
+import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
 import { EventDisplayService } from './services/event-display.service';
 
 /**
@@ -90,7 +91,7 @@ function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff
 
 @Component({
   selector: 'app-root',
-  imports: [EventDisplayToolbar, DataInspectorPanel],
+  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -128,6 +129,14 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
   protected readonly focusedPart = signal<string | null>(null);
+  protected readonly atarExploded = signal(false);
+  protected readonly atarHighlightedLayer = signal<number | null>(null);
+  protected readonly atarLayerCount = signal(0);
+  protected readonly atarBoxInfo = signal<{
+    min: { x: number; y: number; z: number };
+    max: { x: number; y: number; z: number };
+  } | null>(null);
+  protected readonly atarProjectionOpen = signal(false);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -178,6 +187,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.focusedPart.set(null);
     this.eventDisplayService.resetCamera();
     this.eventDisplayService.clearPartFocus(DETECTOR_GEOMETRY_GROUP_NAMES);
+    this.resetAtarLayerView();
   }
 
   onFocusPart(part: string): void {
@@ -185,6 +195,36 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventDisplayService.focusOnPart(part, DETECTOR_GEOMETRY_GROUP_NAMES);
     // focusOnPart adjusts camera speed based on object size; sync the slider
     this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
+    if (part !== 'Atar') {
+      // Leaving ATAR focus without resetting these would leave geometry
+      // silently exploded/dimmed with no visible control left to undo it,
+      // since the ATAR toolbar section that controls them is hidden
+      // whenever a different part (or nothing) is focused.
+      this.resetAtarLayerView();
+    }
+  }
+
+  /** Restores ATAR's exploded-view and per-layer-highlight state to their defaults, both locally and in the 3D view. */
+  private resetAtarLayerView(): void {
+    this.atarExploded.set(false);
+    this.eventDisplayService.setAtarExploded(false);
+    this.atarHighlightedLayer.set(null);
+    this.eventDisplayService.setAtarHighlightedLayer(null);
+  }
+
+  onAtarExplodedChanged(exploded: boolean): void {
+    this.atarExploded.set(exploded);
+    this.eventDisplayService.setAtarExploded(exploded);
+  }
+
+  onAtarHighlightedLayerChanged(index: number | null): void {
+    this.atarHighlightedLayer.set(index);
+    this.eventDisplayService.setAtarHighlightedLayer(index);
+  }
+
+  async onAtarProjectionToggled(): Promise<void> {
+    this.atarProjectionOpen.set(!this.atarProjectionOpen());
+    await this.refreshInspector();
   }
 
   onAtarRenderModeChanged(mode: 'raw' | 'track'): void {
@@ -231,6 +271,10 @@ export class App implements AfterViewInit, OnDestroy {
       { name: label, visible: true },
       ...DETECTOR_GEOMETRY_GROUP_NAMES.map((name) => ({ name, visible: !defaultHidden.has(name) })),
     ]);
+    // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager
+    // once loaded), not per-event, so these only need refreshing per file load.
+    this.atarLayerCount.set(this.eventDisplayService.getAtarLayerCount());
+    this.atarBoxInfo.set(this.eventDisplayService.getAtarBoxInfo());
   }
 
   private async loadRootGeometryFile(file: GeometryFileOption): Promise<string> {
@@ -312,7 +356,12 @@ export class App implements AfterViewInit, OnDestroy {
 
   /** Re-reads the current event's full raw field data for the inspector panel - a no-op (and no extra read) while the panel is closed. */
   private async refreshInspector(): Promise<void> {
-    if (!this.inspectorOpen()) {
+    // Shared by the Data Inspector Panel and the ATAR projection panel -
+    // both consume the same inspectedEventData()/inspectorLoading() signals
+    // rather than each triggering their own inspectCurrentEvent() call,
+    // since that read always fetches every RNTuple field in one pass (no
+    // per-field variant) and is expensive (atar alone can be 1000+ hits).
+    if (!this.inspectorOpen() && !this.atarProjectionOpen()) {
       this.inspectedEventData.set(null);
       return;
     }

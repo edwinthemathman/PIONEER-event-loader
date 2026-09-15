@@ -200,5 +200,13 @@
     cursor: pointer;
   }
 
+  .explode-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
   flex-wrap: wrap;
 }

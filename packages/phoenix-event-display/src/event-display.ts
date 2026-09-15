@@ -72,6 +72,16 @@ export class EventDisplay {
     HaloMonitor: { cameraTarget: 'HaloInstallation', geometryGroups: ['HaloInstallation'] },
   };
 
+  // ATAR's real sandwich-layer count (see ImportManager's AtarLayer{N}
+  // renaming) - used by the exploded-layer view and per-layer highlight
+  // slider below.
+  private readonly ATAR_LAYER_COUNT = 24;
+  // Exploded layer stack spans this multiple of atarRadius, so separation
+  // reads clearly regardless of which geometry file is loaded (the real
+  // layer pitch is only ~0.288mm - unreadable at any sane camera distance).
+  private readonly ATAR_EXPLODE_SPAN_MULTIPLIER = 2;
+  private atarExploded = false;
+
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
   }
@@ -203,6 +213,7 @@ export class EventDisplay {
       this.atarCenter = undefined;
       this.atarRadius = undefined;
       this.atarLodManualOverride = false;
+      this.atarExploded = false;
     }
     this.sceneManager.addGeometry(group, name);
 
@@ -318,6 +329,106 @@ export class EventDisplay {
     for (const name of allGeometryGroupNames) {
       this.sceneManager.setGeometryOpacityFactor(name, 1);
     }
+  }
+
+  /**
+   * Pulls the ATAR's 24 real sandwich layers (named AtarLayer0..23 by
+   * ImportManager) apart along z so each is individually visible, instead
+   * of compressed into the real ~6.887mm stack - or restores them to their
+   * real cached positions when `exploded` is false. Scales around the
+   * stack's own center rather than applying a fixed per-layer offset, so
+   * each layer's real relative ordering/spacing ratio is preserved exactly
+   * and the spread derives from atarRadius (already computed per-geometry-
+   * file by cacheAtarBoundingBox()) instead of a hardcoded mm constant.
+   */
+  setAtarExploded(exploded: boolean): void {
+    this.atarExploded = exploded;
+    const layers = this.getAtarLayerNodes();
+    if (layers.length === 0) {
+      return;
+    }
+
+    if (!exploded) {
+      for (const layer of layers) {
+        const baseZ = layer.userData['baseLocalZ'] as number | undefined;
+        if (baseZ !== undefined) {
+          layer.position.z = baseZ;
+        }
+      }
+      return;
+    }
+
+    const baseZs = layers.map((layer) => layer.userData['baseLocalZ'] as number);
+    const stackCenterZ = (Math.min(...baseZs) + Math.max(...baseZs)) / 2;
+    const realSpanZ = Math.max(...baseZs) - Math.min(...baseZs) || 1;
+    const scaleFactor = ((this.atarRadius ?? realSpanZ) * this.ATAR_EXPLODE_SPAN_MULTIPLIER) / realSpanZ;
+    layers.forEach((layer, i) => {
+      layer.position.z = stackCenterZ + (baseZs[i] - stackCenterZ) * scaleFactor;
+    });
+  }
+
+  getAtarExploded(): boolean {
+    return this.atarExploded;
+  }
+
+  private getAtarLayerNodes(): Object3D[] {
+    const nodes: Object3D[] = [];
+    for (let i = 0; i < this.ATAR_LAYER_COUNT; i++) {
+      const node = this.sceneManager.findObjectByName(`AtarLayer${i}`);
+      if (node) {
+        nodes.push(node);
+      }
+    }
+    return nodes;
+  }
+
+  /**
+   * Isolates one ATAR sandwich layer (0-23): dims every other layer's
+   * geometry, and dims every ATAR hit whose z falls outside the selected
+   * layer's real world-space z-range (cached by ImportManager), so the
+   * detector can be inspected slice-by-slice. `null` restores every layer
+   * and every hit to its own baseline opacity.
+   */
+  setAtarHighlightedLayer(index: number | null): void {
+    for (let i = 0; i < this.ATAR_LAYER_COUNT; i++) {
+      this.sceneManager.setGeometryOpacityFactor(
+        `AtarLayer${i}`,
+        index === null || i === index ? 1 : this.DIM_OPACITY_FACTOR,
+      );
+    }
+
+    if (index === null) {
+      this.sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', () => true, 1);
+      return;
+    }
+
+    const zRange = this.sceneManager.findObjectByName(`AtarLayer${index}`)?.userData['worldZRange'] as
+      | { min: number; max: number }
+      | undefined;
+    if (!zRange) {
+      return;
+    }
+
+    this.sceneManager.setEventDataOpacityByPredicate(
+      'RNTupleAtar',
+      (userData) => typeof userData['z'] === 'number' && userData['z'] >= zRange.min && userData['z'] <= zRange.max,
+      this.DIM_OPACITY_FACTOR,
+    );
+  }
+
+  getAtarLayerCount(): number {
+    return this.ATAR_LAYER_COUNT;
+  }
+
+  /** The ATAR geometry's real bounding box, for panels/overlays that need its footprint (e.g. the 2D projection panel's reference rectangle) - null until geometry is loaded. */
+  getAtarBoxInfo(): { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | null {
+    if (!this.atarBox) {
+      return null;
+    }
+    return {
+      min: { x: this.atarBox.min.x, y: this.atarBox.min.y, z: this.atarBox.min.z },
+      max: { x: this.atarBox.max.x, y: this.atarBox.max.y, z: this.atarBox.max.z },
+    };
   }
 
   /** Sets the ATAR rendering mode to either raw hit segments or inferred tracks. */

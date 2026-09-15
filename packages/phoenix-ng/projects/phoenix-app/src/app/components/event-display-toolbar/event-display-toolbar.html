@@ -23,6 +23,28 @@
     </label>
   </div>
 
+  @if (focusedPart === 'Atar' && atarLayerCount > 0) {
+    <div class="toolbar-section">
+      <label class="explode-toggle">
+        <input type="checkbox" [checked]="atarExploded" (change)="onAtarExplodedChange($event)" />
+        Explode layers
+      </label>
+
+      <label class="speed-control">
+        Layer {{ atarHighlightedLayer === null ? 'All' : atarHighlightedLayer }}
+        <input
+          type="range"
+          min="0"
+          [max]="atarLayerCount - 1"
+          step="1"
+          [value]="atarHighlightedLayer ?? 0"
+          (input)="onAtarHighlightedLayerInput($event)"
+        />
+      </label>
+      <button type="button" (click)="onAtarHighlightedLayerReset()" [disabled]="atarHighlightedLayer === null">All layers</button>
+    </div>
+  }
+
   <div class="toolbar-section">
     @if (geometryFiles.length) {
       <label class="geometry-file-select">
@@ -101,6 +123,7 @@
         </label>
         <button type="button" class="event-nav" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
         <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide data' : 'Show data' }}</button>
+        <button type="button" (click)="onAtarProjectionToggled()">{{ atarProjectionOpen ? 'Hide ATAR plots' : 'ATAR plots' }}</button>
       </div>
     }
 

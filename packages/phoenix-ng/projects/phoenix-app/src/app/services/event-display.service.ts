@@ -190,6 +190,26 @@ export class EventDisplayService {
     return this.getEventDisplay().getAtarRenderMode();
   }
 
+  setAtarExploded(exploded: boolean): void {
+    this.getEventDisplay().setAtarExploded(exploded);
+  }
+
+  getAtarExploded(): boolean {
+    return this.getEventDisplay().getAtarExploded();
+  }
+
+  setAtarHighlightedLayer(index: number | null): void {
+    this.getEventDisplay().setAtarHighlightedLayer(index);
+  }
+
+  getAtarLayerCount(): number {
+    return this.getEventDisplay().getAtarLayerCount();
+  }
+
+  getAtarBoxInfo(): { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | null {
+    return this.getEventDisplay().getAtarBoxInfo();
+  }
+
   /** Track IDs of halo-monitor hits in the current event that never registered in the ATAR - candidate beam-halo particles that missed the target. */
   getHaloTrackIds(): Set<number> {
     return this.getEventDisplay().getHaloTrackIds();

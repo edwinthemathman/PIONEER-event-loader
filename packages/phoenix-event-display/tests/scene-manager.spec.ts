@@ -1,4 +1,4 @@
-import { Group, Object3D, Mesh, BoxGeometry, MeshLambertMaterial, MeshBasicMaterial } from 'three';
+import { Group, Object3D, Mesh, BoxGeometry, MeshLambertMaterial, MeshBasicMaterial, Line, BufferGeometry, LineDashedMaterial } from 'three';
 import { SceneManager } from '../src/managers/scene-manager';
 
 describe('SceneManager.setGeometryVisibility', () => {
@@ -148,5 +148,82 @@ describe('SceneManager.setGeometryOpacityFactor', () => {
     sceneManager.setGeometryOpacityFactor('AtarProxy', 0.2);
 
     expect((mesh.material as MeshBasicMaterial).opacity).toBeCloseTo(0.05);
+  });
+});
+
+describe('SceneManager.setEventDataOpacityByPredicate', () => {
+  function basicMeshHit(z: number, opacity = 1): Mesh {
+    const mesh = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), new MeshBasicMaterial({ opacity }));
+    mesh.userData['z'] = z;
+    return mesh;
+  }
+
+  function dashedLineHit(z: number, opacity = 1): Line {
+    const line = new Line(new BufferGeometry(), new LineDashedMaterial({ opacity }));
+    line.userData['z'] = z;
+    return line;
+  }
+
+  it('dims non-matching children and leaves matching ones at baseline (MeshBasicMaterial)', () => {
+    const sceneManager = new SceneManager();
+    const collection = new Group();
+    collection.name = 'RNTupleAtar';
+    const inLayer = basicMeshHit(0, 1);
+    const outOfLayer = basicMeshHit(5, 1);
+    collection.add(inLayer, outOfLayer);
+    sceneManager.addEventDataGroup(collection);
+
+    sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', (userData) => userData['z'] === 0, 0.2);
+
+    expect((inLayer.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
+    expect((outOfLayer.material as MeshBasicMaterial).opacity).toBeCloseTo(0.2);
+  });
+
+  it('handles LineDashedMaterial hits (ATAR track-mode dashed lines), not just Mesh', () => {
+    const sceneManager = new SceneManager();
+    const collection = new Group();
+    collection.name = 'RNTupleAtar';
+    const inLayer = dashedLineHit(0, 1);
+    const outOfLayer = dashedLineHit(5, 1);
+    collection.add(inLayer, outOfLayer);
+    sceneManager.addEventDataGroup(collection);
+
+    sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', (userData) => userData['z'] === 0, 0.2);
+
+    expect((inLayer.material as LineDashedMaterial).opacity).toBeCloseTo(1);
+    expect((outOfLayer.material as LineDashedMaterial).opacity).toBeCloseTo(0.2);
+  });
+
+  it('caches baseline opacity on first call and does not compound on repeated calls', () => {
+    const sceneManager = new SceneManager();
+    const collection = new Group();
+    collection.name = 'RNTupleAtar';
+    const hit = basicMeshHit(5, 0.8);
+    collection.add(hit);
+    sceneManager.addEventDataGroup(collection);
+
+    sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', () => false, 0.2);
+    sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', () => true, 1);
+
+    // Restoring to "keep full opacity" must return to the true original
+    // baseline (0.8), not 1.0 and not compounded from the dimmed value.
+    expect((hit.material as MeshBasicMaterial).opacity).toBeCloseTo(0.8);
+  });
+
+  it('does nothing if no collection with that name exists', () => {
+    const sceneManager = new SceneManager();
+    expect(() =>
+      sceneManager.setEventDataOpacityByPredicate('DoesNotExist', () => true, 0.2),
+    ).not.toThrow();
+  });
+
+  it('does not match geometry-group objects, only event-data', () => {
+    const sceneManager = new SceneManager();
+    const geometryMesh = basicMeshHit(0, 1);
+    sceneManager.addGeometry(geometryMesh, 'RNTupleAtar');
+
+    sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', () => false, 0.2);
+
+    expect((geometryMesh.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
   });
 });

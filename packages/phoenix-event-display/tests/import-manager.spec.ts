@@ -175,6 +175,83 @@ describe('ImportManager.loadGeometryFromRoot', () => {
     expect(crystalTransparent).toBe(1);
   });
 
+  it('exposes the 24 real ATAR sandwich layers as AtarLayer0..23, caching each one\'s baseline z and world z-range', async () => {
+    // Real default-lyso.root names these "atar_sandwich_layer_N_16000N"
+    // (same volume-ID-suffix convention as atar_container_box) - evenly
+    // spaced along z (~0.288mm real pitch after the 10x cm->mm scale fix).
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const atarContainer = new Object3D();
+      atarContainer.name = 'atar_container_box_666';
+      for (let i = 0; i < 24; i++) {
+        const layer = new Mesh(
+          new BoxGeometry(21.2, 21.2, 0.28),
+          new MeshLambertMaterial({ color: 0xffffff }),
+        );
+        layer.name = `atar_sandwich_layer_${i}_16000${i}`;
+        layer.position.z = -3.312 + i * 0.288;
+        atarContainer.add(layer);
+      }
+      root.add(atarContainer);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    const layers: Object3D[] = [];
+    group.traverse((node) => {
+      if (/^AtarLayer\d+$/.test(node.name)) {
+        layers.push(node);
+      }
+    });
+    // No raw "atar_sandwich_layer_*" name should survive the rename.
+    let staleNameCount = 0;
+    group.traverse((node) => {
+      if (node.name.startsWith('atar_sandwich_layer_')) staleNameCount++;
+    });
+
+    expect(layers).toHaveLength(24);
+    expect(staleNameCount).toBe(0);
+
+    for (let i = 0; i < 24; i++) {
+      const layer = layers.find((l) => l.name === `AtarLayer${i}`)!;
+      expect(layer).toBeDefined();
+      expect(layer.userData['baseLocalZ']).toBeCloseTo(-3.312 + i * 0.288);
+      const zRange = layer.userData['worldZRange'] as { min: number; max: number };
+      expect(zRange).toBeDefined();
+      expect(zRange.min).toBeLessThan(zRange.max);
+    }
+
+    // Layer z-ranges should be ordered and non-overlapping, matching the
+    // real sandwich layers' physical stacking order.
+    const sorted = Array.from({ length: 24 }, (_, i) => layers.find((l) => l.name === `AtarLayer${i}`)!);
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const current = sorted[i].userData['worldZRange'] as { min: number; max: number };
+      const next = sorted[i + 1].userData['worldZRange'] as { min: number; max: number };
+      expect(current.max).toBeLessThanOrEqual(next.min);
+    }
+  });
+
+  it('does not fail or invent AtarLayer nodes when no ATAR sandwich layers exist in the geometry', async () => {
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const atarContainer = new Object3D();
+      atarContainer.name = 'atar_container_box_666';
+      root.add(atarContainer);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let layerCount = 0;
+    group.traverse((node) => {
+      if (/^AtarLayer\d+$/.test(node.name)) layerCount++;
+    });
+    expect(layerCount).toBe(0);
+  });
+
   it('renames cable/conduit meshes to a shared "Cabling" name and hides them by default', async () => {
     // Real default-lyso.root names these "ins_out_14_459",
     // "cond_out_14_559", "ins_4_100" etc - confirmed live to be what

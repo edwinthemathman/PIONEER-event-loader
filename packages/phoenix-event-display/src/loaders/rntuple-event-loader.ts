@@ -379,6 +379,7 @@ export class RntupleEventLoader extends EventDataLoader {
         const track = buildTrack(points, color, actualRadius);
         track.userData['time'] = hit.time;
         track.userData['pdgid'] = hit.pdgid;
+        track.userData['z'] = (hit.z0 + hit.z1) / 2;
         if (hit.edep !== undefined) {
           track.userData['edep'] = hit.edep;
         }
@@ -430,6 +431,7 @@ export class RntupleEventLoader extends EventDataLoader {
 
           // Compute midpoint for marker position
           const midpoint = points[Math.floor(points.length / 2)];
+          dashedLine.userData['z'] = midpoint.z;
           // Compute total edep for size scaling
           const totalEdep = sortedHits.reduce((sum, h) => sum + h.edep, 0);
           const maxEdepInEvent = Math.max(...atarHits.map((h) => h.edep), 1e-9);
@@ -438,6 +440,7 @@ export class RntupleEventLoader extends EventDataLoader {
           marker.userData['time'] = sortedHits[0].time;
           marker.userData['pdgid'] = sortedHits[0].pdgid;
           marker.userData['edep'] = totalEdep;
+          marker.userData['z'] = midpoint.z;
 
           collectionGroup.add(dashedLine);
           collectionGroup.add(marker);

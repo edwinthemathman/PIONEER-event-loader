@@ -1,0 +1,29 @@
+<div class="atar-projections">
+  <div class="panel-header">
+    ATAR hit projections
+    @if (eventKey) {
+      <span class="event-key">{{ eventKey }}</span>
+    }
+  </div>
+
+  @if (loading) {
+    <div class="status">Loading…</div>
+  } @else if (!hasHits()) {
+    <div class="status">No ATAR hits in this event.</div>
+  }
+
+  <div class="projection-grid" [hidden]="loading || !hasHits()">
+    <div class="projection">
+      <div class="axis-label">Z – X</div>
+      <canvas #canvasZX></canvas>
+    </div>
+    <div class="projection">
+      <div class="axis-label">Z – Y</div>
+      <canvas #canvasZY></canvas>
+    </div>
+    <div class="projection">
+      <div class="axis-label">X – Y</div>
+      <canvas #canvasXY></canvas>
+    </div>
+  </div>
+</div>

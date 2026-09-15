@@ -236,4 +236,136 @@ describe('EventDisplay', () => {
       expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1);
     });
   });
+
+  describe('setAtarExploded()', () => {
+    const LAYER_COUNT = 24;
+    const REAL_PITCH = 0.288;
+
+    function setUpAtarLayers(eventDisplay: EventDisplay): Object3D[] {
+      const wrapper = new Group();
+      const layers: Object3D[] = [];
+      for (let i = 0; i < LAYER_COUNT; i++) {
+        const layer = new Object3D();
+        layer.name = `AtarLayer${i}`;
+        const baseZ = -3.312 + i * REAL_PITCH;
+        layer.position.z = baseZ;
+        layer.userData['baseLocalZ'] = baseZ;
+        wrapper.add(layer);
+        layers.push(layer);
+      }
+      eventDisplay.loadGeometry(wrapper, 'Detector');
+      return layers;
+    }
+
+    it('spreads layers apart along z while preserving their real relative order', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const layers = setUpAtarLayers(eventDisplay);
+
+      eventDisplay.setAtarExploded(true);
+
+      for (let i = 0; i < layers.length - 1; i++) {
+        expect(layers[i].position.z).toBeLessThan(layers[i + 1].position.z);
+      }
+      // Exploded spacing must be dramatically larger than the real ~0.288mm pitch.
+      const spread = layers[layers.length - 1].position.z - layers[0].position.z;
+      expect(spread).toBeGreaterThan((LAYER_COUNT - 1) * REAL_PITCH * 1.5);
+      expect(eventDisplay.getAtarExploded()).toBe(true);
+    });
+
+    it('restores every layer to exactly its cached baseline z on round-trip', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const layers = setUpAtarLayers(eventDisplay);
+      const originalZs = layers.map((l) => l.position.z);
+
+      eventDisplay.setAtarExploded(true);
+      eventDisplay.setAtarExploded(false);
+
+      layers.forEach((layer, i) => {
+        expect(layer.position.z).toBeCloseTo(originalZs[i]);
+      });
+      expect(eventDisplay.getAtarExploded()).toBe(false);
+    });
+
+    it('is a no-op when no AtarLayer nodes exist', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      expect(() => eventDisplay.setAtarExploded(true)).not.toThrow();
+      expect(eventDisplay.getAtarExploded()).toBe(true);
+    });
+  });
+
+  describe('setAtarHighlightedLayer()', () => {
+    function setUpAtarLayersAndHits(eventDisplay: EventDisplay): {
+      layers: Mesh[];
+      hitInLayer5: Mesh;
+      hitOutsideLayer5: Mesh;
+    } {
+      const wrapper = new Group();
+      const layers: Mesh[] = [];
+      for (let i = 0; i < 24; i++) {
+        const layer = new Mesh(new BoxGeometry(21.2, 21.2, 0.28), new MeshLambertMaterial({ opacity: 0.15 }));
+        layer.name = `AtarLayer${i}`;
+        layer.position.z = -3.312 + i * 0.288;
+        wrapper.add(layer);
+        layers.push(layer);
+      }
+      eventDisplay.loadGeometry(wrapper, 'Detector');
+      // Cache the real world-space z-range the way ImportManager does, on
+      // the layer we'll target (index 5), so the hit-correlation logic has
+      // something real to compare against.
+      const layer5 = layers[5];
+      layer5.userData['worldZRange'] = { min: layer5.position.z - 0.144, max: layer5.position.z + 0.144 };
+
+      const collection = new Group();
+      collection.name = 'RNTupleAtar';
+      const hitInLayer5 = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), new MeshBasicMaterial({ opacity: 1 }));
+      hitInLayer5.userData['z'] = layer5.position.z;
+      const hitOutsideLayer5 = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), new MeshBasicMaterial({ opacity: 1 }));
+      hitOutsideLayer5.userData['z'] = layer5.position.z + 5;
+      collection.add(hitInLayer5, hitOutsideLayer5);
+      eventDisplay.sceneManager.addEventDataGroup(collection);
+
+      return { layers, hitInLayer5, hitOutsideLayer5 };
+    }
+
+    it('leaves the selected layer and in-range hits at baseline, dims everything else', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const { layers, hitInLayer5, hitOutsideLayer5 } = setUpAtarLayersAndHits(eventDisplay);
+
+      eventDisplay.setAtarHighlightedLayer(5);
+
+      expect((layers[5].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
+      expect((layers[0].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15 * 0.2);
+      expect((layers[23].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15 * 0.2);
+      expect((hitInLayer5.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
+      expect((hitOutsideLayer5.material as MeshBasicMaterial).opacity).toBeCloseTo(0.2);
+    });
+
+    it('restores every layer and every hit to baseline when index is null', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const { layers, hitInLayer5, hitOutsideLayer5 } = setUpAtarLayersAndHits(eventDisplay);
+
+      eventDisplay.setAtarHighlightedLayer(5);
+      eventDisplay.setAtarHighlightedLayer(null);
+
+      expect((layers[0].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
+      expect((layers[23].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
+      expect((hitInLayer5.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
+      expect((hitOutsideLayer5.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
+    });
+
+    it('is a no-op for an out-of-range layer index', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const { layers } = setUpAtarLayersAndHits(eventDisplay);
+
+      expect(() => eventDisplay.setAtarHighlightedLayer(99)).not.toThrow();
+      // No layer matches "AtarLayer99", so every real layer just gets dimmed
+      // (none is the selected index) - not left at baseline, since 99 isn't null.
+      expect((layers[5].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15 * 0.2);
+    });
+
+    it('getAtarLayerCount() reports the fixed real sandwich-layer count', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      expect(eventDisplay.getAtarLayerCount()).toBe(24);
+    });
+  });
 });

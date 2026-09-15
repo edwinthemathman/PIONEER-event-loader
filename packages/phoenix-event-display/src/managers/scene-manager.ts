@@ -8,6 +8,8 @@ import {
   Mesh,
   MeshLambertMaterial,
   MeshBasicMaterial,
+  Line,
+  LineDashedMaterial,
 } from 'three';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 
@@ -117,6 +119,52 @@ export class SceneManager {
         if (child.userData['baseOpacity'] === undefined) {
           child.userData['baseOpacity'] = material.opacity;
         }
+        material.opacity = (child.userData['baseOpacity'] as number) * factor;
+        material.transparent = true;
+      });
+    });
+  }
+
+  /**
+   * Dims (or restores) individual event-data objects within a named
+   * collection group (e.g. 'RNTupleAtar') whose userData does NOT satisfy
+   * `keepFullOpacity`, scaling each matched object's own material opacity
+   * toward its cached baseline by `dimFactor` - mirrors
+   * setGeometryOpacityFactor()'s baseline-relative dimming, but keyed by a
+   * per-child predicate over userData instead of a fixed top-level name,
+   * since one collection holds many individually-dimmable hit objects, not
+   * one uniform mesh group (see EventDisplay.setAtarHighlightedLayer()).
+   * Event-data hit objects span two material families depending on ATAR
+   * render mode - MeshBasicMaterial (raw-mode hit tubes/markers) and
+   * LineDashedMaterial (track-mode dashed inferred tracks) - both are
+   * handled here, unlike setGeometryOpacityFactor() which only needs
+   * Mesh+Lambert/Basic.
+   */
+  setEventDataOpacityByPredicate(
+    collectionName: string,
+    keepFullOpacity: (userData: Record<string, unknown>) => boolean,
+    dimFactor: number,
+  ): void {
+    this.eventData.traverse((node) => {
+      if (node.name !== collectionName) {
+        return;
+      }
+      node.traverse((child) => {
+        if (!(child instanceof Mesh) && !(child instanceof Line)) {
+          return;
+        }
+        const material = child.material;
+        if (
+          !(material instanceof MeshLambertMaterial) &&
+          !(material instanceof MeshBasicMaterial) &&
+          !(material instanceof LineDashedMaterial)
+        ) {
+          return;
+        }
+        if (child.userData['baseOpacity'] === undefined) {
+          child.userData['baseOpacity'] = material.opacity;
+        }
+        const factor = keepFullOpacity(child.userData) ? 1 : dimFactor;
         material.opacity = (child.userData['baseOpacity'] as number) * factor;
         material.transparent = true;
       });

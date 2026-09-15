@@ -80,6 +80,14 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() playbackSpeedMultiplier = 1;
   /** Name of the currently-focused detector part ('Atar'/'Tracker'/'Calorimeter'/'HaloMonitor'), or null - drives the active-button highlight. */
   @Input() focusedPart: string | null = null;
+  /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
+  @Input() atarExploded = false;
+  /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
+  @Input() atarHighlightedLayer: number | null = null;
+  /** Real ATAR sandwich-layer count (0 until geometry with ATAR layers is loaded) - drives the highlight slider's max. */
+  @Input() atarLayerCount = 0;
+  /** Whether the ATAR 2D hit-projection panel is open. */
+  @Input() atarProjectionOpen = false;
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() focusPart = new EventEmitter<string>();
@@ -95,6 +103,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
   @Output() atarRenderModeChanged = new EventEmitter<'raw' | 'track'>();
+  @Output() atarExplodedChanged = new EventEmitter<boolean>();
+  @Output() atarHighlightedLayerChanged = new EventEmitter<number | null>();
+  @Output() atarProjectionToggled = new EventEmitter<void>();
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
@@ -126,6 +137,24 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   onPlaybackSpeedMultiplierChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.playbackSpeedMultiplierChanged.emit(Number(input.value));
+  }
+
+  onAtarExplodedChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.atarExplodedChanged.emit(input.checked);
+  }
+
+  onAtarHighlightedLayerInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.atarHighlightedLayerChanged.emit(Number(input.value));
+  }
+
+  onAtarHighlightedLayerReset(): void {
+    this.atarHighlightedLayerChanged.emit(null);
+  }
+
+  onAtarProjectionToggled(): void {
+    this.atarProjectionToggled.emit();
   }
 
   onGeometryFileChange(event: Event): void {

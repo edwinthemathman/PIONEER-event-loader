@@ -31,6 +31,10 @@
   [cameraMoveSpeed]="cameraMoveSpeed()"
   [playbackSpeedMultiplier]="playbackSpeedMultiplier()"
   [focusedPart]="focusedPart()"
+  [atarExploded]="atarExploded()"
+  [atarHighlightedLayer]="atarHighlightedLayer()"
+  [atarLayerCount]="atarLayerCount()"
+  [atarProjectionOpen]="atarProjectionOpen()"
   (resetCamera)="onResetCamera()"
   (focusPart)="onFocusPart($event)"
   (toggleGeometry)="onToggleGeometry($event)"
@@ -45,6 +49,9 @@
   (atarRenderModeChanged)="onAtarRenderModeChanged($event)"
   (cameraMoveSpeedChanged)="onCameraMoveSpeedChanged($event)"
   (playbackSpeedMultiplierChanged)="onPlaybackSpeedMultiplierChanged($event)"
+  (atarExplodedChanged)="onAtarExplodedChanged($event)"
+  (atarHighlightedLayerChanged)="onAtarHighlightedLayerChanged($event)"
+  (atarProjectionToggled)="onAtarProjectionToggled()"
 ></lib-event-display-toolbar>
 
 @if (inspectorOpen()) {
@@ -53,4 +60,13 @@
     [eventData]="inspectedEventData()"
     [loading]="inspectorLoading()"
   ></lib-data-inspector-panel>
+}
+
+@if (atarProjectionOpen()) {
+  <lib-atar-projection-panel
+    [eventKey]="eventKeys()[currentEventIndex()]"
+    [eventData]="inspectedEventData()"
+    [atarBox]="atarBoxInfo()"
+    [loading]="inspectorLoading()"
+  ></lib-atar-projection-panel>
 }
