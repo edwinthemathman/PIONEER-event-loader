@@ -40,6 +40,8 @@ export class EventDisplayService {
   init(elementId: string): EventDisplay {
     this.eventDisplay = new EventDisplay({ elementId });
     this.eventDisplay.init();
+    // Expose service to window for debugging
+    (window as any).eventDisplayService = this;
     return this.eventDisplay;
   }
 
