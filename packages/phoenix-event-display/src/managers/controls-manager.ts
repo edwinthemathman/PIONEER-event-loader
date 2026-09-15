@@ -45,7 +45,7 @@ export class ControlsManager {
   }
 
   getMoveSpeed(): number {
-    return this.controls?.moveSpeed ?? 200;
+    return this.controls?.moveSpeed ?? 800;
   }
 
   setMoveSpeed(speed: number): void {
