@@ -351,21 +351,47 @@ export class RntupleEventLoader extends EventDataLoader {
 
     // Apply coordinate transformation to ATAR hits to align with geometry frame.
     // ATAR hits come in a detector-relative frame that must be transformed to
-    // world frame. Verified empirically from first event: ATAR data center at
-    // (0.31, 6.28, 1.64), geometry center at (0, 0, 0.335). Apply offset to
-    // align them to geometry's origin.
-    const ATAR_COORDINATE_OFFSET = {
-      x: -0.31,
-      y: -6.28,
-      z: -1.305,
-    };
-    for (const hit of atarHits) {
-      hit.x0 += ATAR_COORDINATE_OFFSET.x;
-      hit.y0 += ATAR_COORDINATE_OFFSET.y;
-      hit.z0 += ATAR_COORDINATE_OFFSET.z;
-      hit.x1 += ATAR_COORDINATE_OFFSET.x;
-      hit.y1 += ATAR_COORDINATE_OFFSET.y;
-      hit.z1 += ATAR_COORDINATE_OFFSET.z;
+    // world frame. Calculate the offset dynamically per event by computing
+    // bounding boxes and aligning their centers. This works across all events
+    // regardless of hit distribution.
+    if (atarHits.length > 0) {
+      // Compute bounding box of ATAR hits
+      let minX = Infinity, maxX = -Infinity;
+      let minY = Infinity, maxY = -Infinity;
+      let minZ = Infinity, maxZ = -Infinity;
+
+      for (const hit of atarHits) {
+        minX = Math.min(minX, hit.x0, hit.x1);
+        maxX = Math.max(maxX, hit.x0, hit.x1);
+        minY = Math.min(minY, hit.y0, hit.y1);
+        maxY = Math.max(maxY, hit.y0, hit.y1);
+        minZ = Math.min(minZ, hit.z0, hit.z1);
+        maxZ = Math.max(maxZ, hit.z0, hit.z1);
+      }
+
+      const hitCenterX = (minX + maxX) / 2;
+      const hitCenterY = (minY + maxY) / 2;
+      const hitCenterZ = (minZ + maxZ) / 2;
+
+      // ATAR geometry center is approximately at (0, 0, 0.335) in world frame
+      // (from ROOT TGeoManager). Align ATAR hit center to geometry center.
+      const geometryCenterX = 0;
+      const geometryCenterY = 0;
+      const geometryCenterZ = 0.335;
+
+      const offsetX = geometryCenterX - hitCenterX;
+      const offsetY = geometryCenterY - hitCenterY;
+      const offsetZ = geometryCenterZ - hitCenterZ;
+
+      // Apply offset to all ATAR hits
+      for (const hit of atarHits) {
+        hit.x0 += offsetX;
+        hit.y0 += offsetY;
+        hit.z0 += offsetZ;
+        hit.x1 += offsetX;
+        hit.y1 += offsetY;
+        hit.z1 += offsetZ;
+      }
     }
 
     const eventGroup = new Group();
