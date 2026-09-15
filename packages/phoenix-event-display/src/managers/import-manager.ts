@@ -226,6 +226,31 @@ export class ImportManager {
       }
     });
 
+    // Expose tracker sensor layers and the calorimeter crystal shell as
+    // independent toggles, not clutter. Both are core physics components and
+    // default visible. Apply a distinct visual treatment (slightly muted,
+    // higher transparency, faint blue/cyan tint) so they read as detector
+    // infrastructure distinct from event data particles (yellow/blue/red
+    // spheres for physics tracks). Identified via geometry survey to be
+    // "tracker_layer_sph/cyl" (82 spherical/cylindrical sensor layers at
+    // ~4-20 units from the target) and "crystal" (311-element LYSO shell
+    // at ~25 units radius) - confirmed live as the detector's structurally
+    // necessary hermetic parts, not occluding "clutter" but core design.
+    this.renameAllMatching(cloned, /^tracker_layer_(sph|cyl)_/, 'TrackerLayers');
+    this.renameAllMatching(cloned, /^crystal_\d+_\d+$/, 'CrystalShell');
+    // Apply distinct material treatment to both groups, so they visually
+    // read as detector infrastructure rather than event data.
+    cloned.traverse((node) => {
+      if ((node.name === 'TrackerLayers' || node.name === 'CrystalShell') && node instanceof Mesh) {
+        const m = node.material;
+        if (m instanceof MeshLambertMaterial) {
+          m.color.setHex(0x4488cc); // Faint blue-cyan tint
+          m.opacity = 0.3;
+          m.transparent = true;
+        }
+      }
+    });
+
     return group;
   }
 

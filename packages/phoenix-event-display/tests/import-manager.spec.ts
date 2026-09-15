@@ -1,4 +1,4 @@
-import { Object3D } from 'three';
+import { Object3D, Mesh, BoxGeometry, MeshLambertMaterial } from 'three';
 
 const fakeGeoManagers: Record<string, unknown> = {
   Geo1: { _typename: 'TGeoManager', fName: 'Geo1' },
@@ -122,6 +122,57 @@ describe('ImportManager.loadGeometryFromRoot', () => {
 
     expect(trackerSupportCount).toBe(1);
     expect(haloInstallationCount).toBe(3);
+  });
+
+  it('renames tracker and calorimeter geometry with distinct material treatment', async () => {
+    // Real default-lyso.root names these "tracker_layer_sph_21_21" and
+    // "crystal_000_300000", etc. Both are core physics components
+    // (hermetic detector parts), so they default visible. Apply a distinct
+    // visual treatment (blue-cyan tint, opacity 0.3) so they read as
+    // detector infrastructure distinct from event-data particles.
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const tracker = new Mesh(
+        new BoxGeometry(10, 10, 10),
+        new MeshLambertMaterial({ color: 0xffffff }),
+      );
+      tracker.name = 'tracker_layer_sph_21_21';
+      root.add(tracker);
+      const crystal = new Mesh(
+        new BoxGeometry(10, 10, 10),
+        new MeshLambertMaterial({ color: 0xffffff }),
+      );
+      crystal.name = 'crystal_000_300000';
+      root.add(crystal);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let trackerCount = 0,
+      crystalCount = 0,
+      trackerTransparent = 0,
+      crystalTransparent = 0;
+    group.traverse((node) => {
+      if (node.name === 'TrackerLayers' && node instanceof Mesh) {
+        trackerCount++;
+        if (node.material instanceof MeshLambertMaterial && node.material.transparent) {
+          trackerTransparent++;
+        }
+      }
+      if (node.name === 'CrystalShell' && node instanceof Mesh) {
+        crystalCount++;
+        if (node.material instanceof MeshLambertMaterial && node.material.transparent) {
+          crystalTransparent++;
+        }
+      }
+    });
+
+    expect(trackerCount).toBe(1);
+    expect(crystalCount).toBe(1);
+    expect(trackerTransparent).toBe(1);
+    expect(crystalTransparent).toBe(1);
   });
 
   it('renames cable/conduit meshes to a shared "Cabling" name and hides them by default', async () => {

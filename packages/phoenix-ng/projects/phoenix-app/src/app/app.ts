@@ -183,18 +183,18 @@ export class App implements AfterViewInit, OnDestroy {
 
     this.selectedGeometryFile.set(file.path);
     // Add detector geometry, ATAR LOD layers (detailed by default, proxy
-    // hidden), and the large support/enclosure structures that otherwise
-    // visually occlude the ATAR and calorimeter crystals from most camera
-    // angles (see ImportManager.loadGeometryFromRoot()). TrackerSupport and
+    // hidden), sensor/calorimeter core detector components, support
+    // structures, and cabling (see ImportManager.loadGeometryFromRoot()).
+    // TrackerLayers and CrystalShell default visible - these are core
+    // physics components (hermetic design). TrackerSupport and
     // HaloInstallation default visible, matching prior behavior. Cabling
-    // defaults hidden - confirmed live to be pure engineering clutter (no
-    // physics meaning) that forms a complete shell around the whole inner
-    // detector, blocking every interesting component from outside no
-    // matter the camera angle.
+    // defaults hidden - confirmed live to be pure engineering clutter.
     this.geometries.set([
       { name: label, visible: true },
       { name: 'AtarDetailed', visible: true },
       { name: 'AtarProxy', visible: false },
+      { name: 'TrackerLayers', visible: true },
+      { name: 'CrystalShell', visible: true },
       { name: 'TrackerSupport', visible: true },
       { name: 'HaloInstallation', visible: true },
       { name: 'Cabling', visible: false },
