@@ -147,6 +147,16 @@ export class ImportManager {
       const atarDetailedParent = atarDetailed.parent;
       atarDetailed.name = 'AtarDetailed';
 
+      // Make ATAR semi-transparent so internal structure and layers are visible,
+      // and particles/tracks inside are not occluded by the solid container.
+      // Traverse all meshes in the ATAR and apply transparency.
+      atarDetailed.traverse((node) => {
+        if (node instanceof Mesh && node.material instanceof MeshLambertMaterial) {
+          node.material.transparent = true;
+          node.material.opacity = 0.15; // Very transparent, just an outline
+        }
+      });
+
       // Compute bounding box for the detailed geometry
       const box = new Box3();
       expandBoxExcludingFlagged(box, atarDetailed);
