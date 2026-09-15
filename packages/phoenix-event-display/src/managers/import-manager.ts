@@ -107,6 +107,30 @@ export class ImportManager {
     // handing it back.
     const group = new Group();
     const cloned = this.cloneIntoOwnThree(jsrootObject3d);
+
+    // ROOT's TGeoManager format uses centimeters as its native unit
+    // convention, but PIONEER's MC hit/track data (PIMCTracker/PIMCAtar/
+    // PIMCCalo - see their doc comments in rntuple-event-loader.ts) is
+    // documented and empirically verified as millimeters. jsroot's build()
+    // passes raw TGeoManager shape/matrix values straight through with no
+    // unit conversion (confirmed against jsroot's geobase.mjs shape/matrix
+    // builders), and g4run/baseline_geometry.gdml explicitly declares
+    // lunit="cm" (e.g. the ATAR container box: `x="2.12" y="2.12"
+    // z="0.6887" lunit="cm"`, i.e. real dimensions 21.2mm x 21.2mm x
+    // 6.887mm) - confirmed empirically live, where the loaded (unscaled)
+    // ATAR geometry bounding box measured exactly 2.12 x 2.12 x 0.69,
+    // matching the raw cm values verbatim. Without this scale, all
+    // geometry renders 10x smaller (and 10x closer to the origin, since
+    // scale multiplies descendant transforms too) than the mm-scale hit
+    // data it's overlaid with - also independently confirmed by PIONEER's
+    // own reference notebook (packages/phoenix-pioneer/
+    // alter-geometry-for-display/alter-geometry-for-display.ipynb), which
+    // manually divides raw hit positions by 10 before plotting them
+    // against ROOT geometry for exactly this reason. Scaling the whole
+    // tree here once, before any bounding-box computation runs on it
+    // below, corrects every descendant's position AND size in one step.
+    const ROOT_CM_TO_MM = 10;
+    cloned.scale.setScalar(ROOT_CM_TO_MM);
     group.add(cloned);
 
     // Wrap ATAR geometry for LOD rendering: find the detailed ATAR container,

@@ -40,8 +40,6 @@ export class EventDisplayService {
   init(elementId: string): EventDisplay {
     this.eventDisplay = new EventDisplay({ elementId });
     this.eventDisplay.init();
-    // Expose service to window for debugging
-    (window as any).eventDisplayService = this;
     return this.eventDisplay;
   }
 
@@ -191,40 +189,5 @@ export class EventDisplayService {
 
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
-  }
-
-  /** Debugging: logs bounding boxes of ATAR data vs geometry to identify coordinate mismatches. */
-  debugAtarBounds(): void {
-    const eventDisplay = this.getEventDisplay();
-    const dataBounds = eventDisplay.getAtarDataBounds();
-    const geomBounds = eventDisplay.getAtarGeometryBounds();
-
-    console.group('ATAR Coordinate Debug');
-    if (dataBounds) {
-      console.log('ATAR Event Data bounds:', {
-        min: { x: dataBounds.min.x.toFixed(2), y: dataBounds.min.y.toFixed(2), z: dataBounds.min.z.toFixed(2) },
-        max: { x: dataBounds.max.x.toFixed(2), y: dataBounds.max.y.toFixed(2), z: dataBounds.max.z.toFixed(2) },
-        size: { x: (dataBounds.max.x - dataBounds.min.x).toFixed(2), y: (dataBounds.max.y - dataBounds.min.y).toFixed(2), z: (dataBounds.max.z - dataBounds.min.z).toFixed(2) },
-      });
-    } else {
-      console.log('ATAR Event Data: None found (no RNTupleAtar collection)');
-    }
-
-    if (geomBounds) {
-      console.log('ATAR Geometry bounds:', {
-        min: { x: geomBounds.min.x.toFixed(2), y: geomBounds.min.y.toFixed(2), z: geomBounds.min.z.toFixed(2) },
-        max: { x: geomBounds.max.x.toFixed(2), y: geomBounds.max.y.toFixed(2), z: geomBounds.max.z.toFixed(2) },
-        size: { x: (geomBounds.max.x - geomBounds.min.x).toFixed(2), y: (geomBounds.max.y - geomBounds.min.y).toFixed(2), z: (geomBounds.max.z - geomBounds.min.z).toFixed(2) },
-      });
-    } else {
-      console.log('ATAR Geometry: None found (AtarDetailed not in scene)');
-    }
-
-    if (dataBounds && geomBounds) {
-      console.log('Mismatch analysis:');
-      console.log('- If data min/max are far from geom min/max, check coordinate frame');
-      console.log('- If geom is much smaller than data (100x+), check units (mm vs cm vs m)');
-    }
-    console.groupEnd();
   }
 }
