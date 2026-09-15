@@ -72,8 +72,11 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() activityScaled = false;
   /** Per-species visible/total counts for the legend below the scrubber. */
   @Input() speciesCounts: SpeciesCount[] = [];
+  /** Current ATAR rendering mode ('raw' or 'track'). */
+  @Input() atarRenderMode: 'raw' | 'track' = 'raw';
 
   @Output() resetCamera = new EventEmitter<void>();
+  @Output() focusAtar = new EventEmitter<void>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
   @Output() loadRootDemo = new EventEmitter<void>();
@@ -84,6 +87,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
+  @Output() atarRenderModeChanged = new EventEmitter<'raw' | 'track'>();
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
@@ -93,12 +97,22 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     this.resetCamera.emit();
   }
 
+  onFocusAtar(): void {
+    this.focusAtar.emit();
+  }
+
   onLoadRootDemo(): void {
     this.loadRootDemo.emit();
   }
 
   onToggleGeometry(name: string): void {
     this.toggleGeometry.emit(name);
+  }
+
+  onAtarRenderModeChange(event: Event): void {
+    const select = event.target as HTMLSelectElement;
+    const mode = select.value as 'raw' | 'track';
+    this.atarRenderModeChanged.emit(mode);
   }
 
   onGeometryFileChange(event: Event): void {

@@ -28,7 +28,9 @@
   [playing]="playing()"
   [activityScaled]="activityScaledPlayback()"
   [speciesCounts]="speciesCounts()"
+  [atarRenderMode]="atarRenderMode()"
   (resetCamera)="onResetCamera()"
+  (focusAtar)="onFocusAtar()"
   (toggleGeometry)="onToggleGeometry($event)"
   (fileSelected)="onFileSelected($event)"
   (loadRootDemo)="onLoadRootDemo()"
@@ -39,6 +41,7 @@
   (timeCutoffChanged)="onTimeCutoffChanged($event)"
   (playToggled)="onPlayToggled()"
   (activityScaledToggled)="onActivityScaledToggled($event)"
+  (atarRenderModeChanged)="onAtarRenderModeChanged($event)"
 ></lib-event-display-toolbar>
 
 @if (inspectorOpen()) {

@@ -35,6 +35,7 @@ export class EventDisplay {
 
   private container?: HTMLElement;
   private animationHandle?: number;
+  private atarRenderMode: 'raw' | 'track' = 'raw';
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -87,6 +88,10 @@ export class EventDisplay {
     // for .root files - so this method doesn't need to know or care which
     // source format it's dealing with. Both just hand back a Group of
     // three.js objects keyed by collection name (e.g. "GenericTracks").
+    // Pass the current ATAR render mode to the loader if it supports it.
+    if ('setAtarRenderMode' in loader && typeof (loader as any).setAtarRenderMode === 'function') {
+      (loader as any).setAtarRenderMode(this.atarRenderMode);
+    }
     const group = await loader.buildEventData(rawSource, eventKey, this.colorManager);
     // Tell StateManager what collections just got added so the UI (e.g. a
     // sidebar of toggleable layers) can reflect what's actually on screen.
@@ -176,5 +181,27 @@ export class EventDisplay {
   /** Registers a callback fired on every hover move/leave over geometry or event data - see SelectionManager.onHover(). */
   onHover(callback: HoverCallback): void {
     this.selectionManager.onHover(callback);
+  }
+
+  /**
+   * Repositions the camera to frame a specific named collection (e.g.
+   * 'RNTupleAtar'), rather than the entire scene. Reuses fitToObject's
+   * existing bounding-box and exclusion logic, so outliers like calo showers
+   * are still skipped.
+   */
+  focusOnCollection(name: string): void {
+    const object = this.sceneManager.findObjectByName(name);
+    if (object) {
+      this.controlsManager.fitToObject(object);
+    }
+  }
+
+  /** Sets the ATAR rendering mode to either raw hit segments or inferred tracks. */
+  setAtarRenderMode(mode: 'raw' | 'track'): void {
+    this.atarRenderMode = mode;
+  }
+
+  getAtarRenderMode(): 'raw' | 'track' {
+    return this.atarRenderMode;
   }
 }

@@ -102,4 +102,31 @@ export class SceneManager {
   getEventDataGroup(): Group {
     return this.eventData;
   }
+
+  /**
+   * Searches the full scene tree (both geometry and event-data groups) for an
+   * object by name, doing a depth-first traverse. Returns the first match or
+   * undefined if not found. Used by LOD proxies, crystal matching, and other
+   * features that need to find a named object anywhere in the hierarchy, not
+   * just direct children.
+   */
+  findObjectByName(name: string): Object3D | undefined {
+    let found: Object3D | undefined;
+    const search = (node: Object3D) => {
+      if (node.name === name) {
+        found = node;
+        return; // Found - stop traversing
+      }
+      for (const child of node.children) {
+        if (found) return; // Already found - stop
+        search(child);
+      }
+    };
+    // Search geometry first, then event data
+    search(this.geometries);
+    if (!found) {
+      search(this.eventData);
+    }
+    return found;
+  }
 }

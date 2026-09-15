@@ -11,7 +11,7 @@ import { readHeaderFooter, rntupleProcess } from 'jsroot/rntuple';
 import { TSelector } from 'jsroot/tree';
 import { EventDataLoader } from './event-data-loader';
 import { ColorManager } from '../managers/color-manager';
-import { buildTrack, buildHit } from './objects/tracks';
+import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 
 interface RootFieldDescriptor {
@@ -182,10 +182,20 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  */
 export class RntupleEventLoader extends EventDataLoader {
   private readonly entryIndexByKey = new Map<string, number>();
+  private atarRenderMode: 'raw' | 'track' = 'raw';
 
   /** Opens a .root file from a URL, a browser File, or an in-memory ArrayBuffer. */
   async openRootFile(source: string | File | ArrayBuffer): Promise<RootFile> {
     return (await openFile(source as string)) as unknown as RootFile;
+  }
+
+  /** Sets the rendering mode for ATAR hits (raw line segments or inferred tracks). */
+  setAtarRenderMode(mode: 'raw' | 'track'): void {
+    this.atarRenderMode = mode;
+  }
+
+  getAtarRenderMode(): 'raw' | 'track' {
+    return this.atarRenderMode;
   }
 
   /**
@@ -289,7 +299,11 @@ export class RntupleEventLoader extends EventDataLoader {
     let minTime = Infinity;
     let maxTime = -Infinity;
 
-    const addCollection = (name: string, hits: Array<{ pdgid: number; time: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>, radius?: number) => {
+    const addCollection = (
+      name: string,
+      hits: Array<{ pdgid: number; time: number; edep?: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>,
+      radius?: number | ((hit: { edep?: number }) => number),
+    ) => {
       const collectionGroup = new Group();
       collectionGroup.name = name;
       let collectionMinTime = Infinity;
@@ -297,9 +311,13 @@ export class RntupleEventLoader extends EventDataLoader {
 
       for (const hit of hits) {
         const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
-        const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor), radius);
+        const actualRadius = typeof radius === 'function' ? radius(hit) : radius;
+        const track = buildTrack(points, colorForPdgId(hit.pdgid, fallbackColor), actualRadius);
         track.userData['time'] = hit.time;
         track.userData['pdgid'] = hit.pdgid;
+        if (hit.edep !== undefined) {
+          track.userData['edep'] = hit.edep;
+        }
         collectionGroup.add(track);
         collectionMinTime = Math.min(collectionMinTime, hit.time);
         collectionMaxTime = Math.max(collectionMaxTime, hit.time);
@@ -313,12 +331,84 @@ export class RntupleEventLoader extends EventDataLoader {
       eventGroup.add(collectionGroup);
     };
 
+    const buildAtarTrackModeCollection = (atarHits: PIMCAtar[], collectionName: string): Group => {
+      const collectionGroup = new Group();
+      collectionGroup.name = collectionName;
+      const tracksByTrackId = new Map<number, PIMCAtar[]>();
+
+      // Group hits by trackID
+      for (const hit of atarHits) {
+        if (!tracksByTrackId.has(hit.trackID)) {
+          tracksByTrackId.set(hit.trackID, []);
+        }
+        tracksByTrackId.get(hit.trackID)!.push(hit);
+      }
+
+      let collectionMinTime = Infinity;
+      let collectionMaxTime = -Infinity;
+
+      // Build one dashed line per track
+      for (const [, hits] of tracksByTrackId) {
+        const sortedHits = hits.sort((a, b) => a.time - b.time);
+        const points: Vector3[] = [];
+
+        // Build path through all hit endpoints
+        for (const hit of sortedHits) {
+          points.push(new Vector3(hit.x0, hit.y0, hit.z0));
+          points.push(new Vector3(hit.x1, hit.y1, hit.z1));
+        }
+
+        if (points.length >= 2) {
+          const color = colorForPdgId(sortedHits[0].pdgid, fallbackColor);
+          const dashedLine = buildDashedTrack(points, color);
+          dashedLine.userData['time'] = sortedHits[0].time;
+          dashedLine.userData['pdgid'] = sortedHits[0].pdgid;
+
+          // Compute midpoint for marker position
+          const midpoint = points[Math.floor(points.length / 2)];
+          // Compute total edep for size scaling
+          const totalEdep = sortedHits.reduce((sum, h) => sum + h.edep, 0);
+          const maxEdepInEvent = Math.max(...atarHits.map((h) => h.edep), 1e-9);
+          const markerRadius = ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(totalEdep / maxEdepInEvent)));
+          const marker = buildHit(midpoint, color, markerRadius);
+          marker.userData['time'] = sortedHits[0].time;
+          marker.userData['pdgid'] = sortedHits[0].pdgid;
+          marker.userData['edep'] = totalEdep;
+
+          collectionGroup.add(dashedLine);
+          collectionGroup.add(marker);
+
+          for (const hit of sortedHits) {
+            collectionMinTime = Math.min(collectionMinTime, hit.time);
+            collectionMaxTime = Math.max(collectionMaxTime, hit.time);
+            minTime = Math.min(minTime, hit.time);
+            maxTime = Math.max(maxTime, hit.time);
+          }
+        }
+      }
+
+      if (collectionMinTime !== Infinity && collectionMaxTime !== -Infinity) {
+        collectionGroup.userData['timeRange'] = { min: collectionMinTime, max: collectionMaxTime };
+      }
+      eventGroup.add(collectionGroup);
+      return collectionGroup;
+    };
+
     // buildTrack()'s default radius is tuned for tracker-scale detector
-    // geometry - passing undefined here keeps that default. ATAR hits are
-    // steps within one 0.2mm-pitch strip, so they get their own much
-    // smaller radius (see ATAR_HIT_RADIUS's comment).
+    // geometry - passing undefined here keeps that default. ATAR hits can use
+    // either raw or track mode, depending on the current render mode.
     addCollection('RNTupleTracker', trackerHits);
-    addCollection('RNTupleAtar', atarHits, ATAR_HIT_RADIUS);
+
+    if (this.atarRenderMode === 'raw') {
+      // Raw mode: show individual hit line segments, with size scaled by edep
+      const maxAtarEdep = Math.max(...atarHits.map((h) => h.edep), 1e-9);
+      addCollection('RNTupleAtar', atarHits, (hit) =>
+        ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(hit.edep! / maxAtarEdep))),
+      );
+    } else {
+      // Track mode: group by trackID and build dashed inferred tracks
+      buildAtarTrackModeCollection(atarHits, 'RNTupleAtar');
+    }
 
     // Calo showers are single points (spherical av_rad/av_theta/av_phi), not
     // line segments, so they get their own builder using buildHit() instead

@@ -10,6 +10,9 @@ import {
   PointsMaterial,
   BufferGeometry,
   Float32BufferAttribute,
+  Line,
+  BufferGeometry as LineBufferGeometry,
+  LineDashedMaterial,
 } from 'three';
 
 /**
@@ -58,4 +61,37 @@ export function buildPointCloud(points: Vector3[], color: Color, size = 2): Poin
   geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
   const material = new PointsMaterial({ color, size, sizeAttenuation: false });
   return new Points(geometry, material);
+}
+
+/**
+ * Builds a dashed line connecting a polyline of points. Useful for
+ * visualizing inferred particle tracks (connecting individual hits into a
+ * continuous path). Uses THREE.Line + LineDashedMaterial for the native
+ * dashing support; dash size/spacing are visual-only parameters since
+ * Line width itself is unreliable cross-platform (same limitation noted
+ * for buildTrack's use of TubeGeometry).
+ */
+export function buildDashedTrack(
+  points: Vector3[],
+  color: Color,
+  dashSize = 5,
+  gapSize = 3,
+): Line {
+  const geometry = new LineBufferGeometry();
+  const positions = new Float32Array(points.length * 3);
+  points.forEach((point, i) => {
+    positions[i * 3] = point.x;
+    positions[i * 3 + 1] = point.y;
+    positions[i * 3 + 2] = point.z;
+  });
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  const material = new LineDashedMaterial({
+    color,
+    dashSize,
+    gapSize,
+    linewidth: 2, // Cross-platform linewidth is unreliable; this is a hint only
+  });
+  const line = new Line(geometry, material);
+  line.computeLineDistances();
+  return line;
 }

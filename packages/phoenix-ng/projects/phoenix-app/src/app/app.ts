@@ -93,6 +93,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly activityScaledPlayback = signal(false);
   protected readonly hoveredParticle = signal<HoveredParticle | null>(null);
   protected readonly hoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
+  protected readonly atarRenderMode = signal<'raw' | 'track'>('raw');
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -136,6 +137,15 @@ export class App implements AfterViewInit, OnDestroy {
 
   onResetCamera(): void {
     this.eventDisplayService.resetCamera();
+  }
+
+  onFocusAtar(): void {
+    this.eventDisplayService.focusOnCollection('RNTupleAtar');
+  }
+
+  onAtarRenderModeChanged(mode: 'raw' | 'track'): void {
+    this.atarRenderMode.set(mode);
+    this.eventDisplayService.setAtarRenderMode(mode);
   }
 
   onToggleGeometry(name: string): void {

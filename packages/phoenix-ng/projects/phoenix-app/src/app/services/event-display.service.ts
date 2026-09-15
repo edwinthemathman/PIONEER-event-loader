@@ -224,6 +224,18 @@ export class EventDisplayService {
     this.getEventDisplay().sceneManager.setGeometryVisibility(name, visible);
   }
 
+  focusOnCollection(name: string): void {
+    this.getEventDisplay().focusOnCollection(name);
+  }
+
+  setAtarRenderMode(mode: 'raw' | 'track'): void {
+    this.getEventDisplay().setAtarRenderMode(mode);
+  }
+
+  getAtarRenderMode(): 'raw' | 'track' {
+    return this.getEventDisplay().getAtarRenderMode();
+  }
+
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
   }

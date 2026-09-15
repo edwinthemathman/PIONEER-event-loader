@@ -1,5 +1,6 @@
 <div class="toolbar">
   <button type="button" (click)="onResetCamera()">Reset camera</button>
+  <button type="button" (click)="onFocusAtar()">Focus ATAR</button>
   <button type="button" (click)="onLoadRootDemo()">
     {{ rootDemoVisible ? 'Hide ROOT demo' : 'Load ROOT demo' }}
   </button>
@@ -11,6 +12,16 @@
         @for (file of geometryFiles; track file.path) {
           <option [value]="file.path">{{ file.label }}</option>
         }
+      </select>
+    </label>
+  }
+
+  @if (eventKeys.length > 0) {
+    <label class="atar-mode-toggle">
+      ATAR mode
+      <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
+        <option value="raw">Raw hits</option>
+        <option value="track">Inferred tracks</option>
       </select>
     </label>
   }
