@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3, Color } from 'three';
+import { Group, Object3D, Vector3, Box3, Color, Line, BufferGeometry, LineBasicMaterial, BufferAttribute, LineDashedMaterial } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -17,6 +17,14 @@ export type EventDataFormat = 'json' | 'root';
 export interface EventDisplayConfig {
   /** ID of the DOM element the renderer's canvas will be mounted into. */
   elementId: string;
+}
+
+/** One entry in EventDisplay's DETECTOR_PARTS focus config - see focusOnPart(). */
+interface DetectorPartFocus {
+  /** Name passed to focusOnCollection() to refit the camera. */
+  cameraTarget: string;
+  /** Top-level geometry group name(s) left at full baseline opacity; every other name passed to focusOnPart()/clearPartFocus() is dimmed. */
+  geometryGroups: string[];
 }
 
 /**
@@ -44,6 +52,7 @@ export class EventDisplay {
   private atarCenter?: Vector3;
   private atarRadius?: number;
   private atarLodManualOverride = false;
+  private atarCenterLine?: Line;
   private animationFrameCount = 0;
   private readonly LOD_THROTTLE_FRAMES = 10;
   private readonly LOD_DISTANCE_THRESHOLD_MULTIPLIER = 6;
@@ -51,6 +60,17 @@ export class EventDisplay {
   // whole scene's own scale - see that method's doc comment.
   private readonly FOCUS_MIN_DISTANCE_FRACTION = 0.25;
   private playbackSpeedMultiplier = 1;
+
+  // Opacity factor applied to geometry groups NOT belonging to the
+  // currently-focused part, so unfocused parts are dimmed (still visible
+  // for context) rather than hidden - see focusOnPart().
+  private readonly DIM_OPACITY_FACTOR = 0.2;
+  private readonly DETECTOR_PARTS: Record<string, DetectorPartFocus> = {
+    Atar: { cameraTarget: 'RNTupleAtar', geometryGroups: ['AtarDetailed', 'AtarProxy'] },
+    Tracker: { cameraTarget: 'TrackerLayers', geometryGroups: ['TrackerLayers'] },
+    Calorimeter: { cameraTarget: 'CrystalShell', geometryGroups: ['CrystalShell'] },
+    HaloMonitor: { cameraTarget: 'HaloInstallation', geometryGroups: ['HaloInstallation'] },
+  };
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -181,6 +201,10 @@ export class EventDisplay {
       this.atarCenter = undefined;
       this.atarRadius = undefined;
       this.atarLodManualOverride = false;
+      if (this.atarCenterLine) {
+        this.sceneManager.getScene().remove(this.atarCenterLine);
+        this.atarCenterLine = undefined;
+      }
     }
     this.sceneManager.addGeometry(group, name);
 
@@ -268,6 +292,36 @@ export class EventDisplay {
     this.controlsManager.fitToObject(object, 1.8, sceneRadius * this.FOCUS_MIN_DISTANCE_FRACTION);
   }
 
+  /**
+   * Focuses the camera on one named detector part (see DETECTOR_PARTS) and
+   * dims every other top-level geometry group so the focused part stands
+   * out while unfocused parts stay visible for context, rather than being
+   * hidden outright. `allGeometryGroupNames` is supplied by the caller
+   * (the app layer's own list of every fixed geometry-group name it
+   * manages, e.g. its geometry-visibility checkbox list) rather than
+   * hardcoded here a second time. Unknown part names are a no-op.
+   */
+  focusOnPart(part: string, allGeometryGroupNames: string[]): void {
+    const config = this.DETECTOR_PARTS[part];
+    if (!config) {
+      return;
+    }
+    this.focusOnCollection(config.cameraTarget);
+    for (const name of allGeometryGroupNames) {
+      this.sceneManager.setGeometryOpacityFactor(
+        name,
+        config.geometryGroups.includes(name) ? 1 : this.DIM_OPACITY_FACTOR,
+      );
+    }
+  }
+
+  /** Restores every top-level geometry group to its own baseline opacity, undoing focusOnPart()'s dimming. */
+  clearPartFocus(allGeometryGroupNames: string[]): void {
+    for (const name of allGeometryGroupNames) {
+      this.sceneManager.setGeometryOpacityFactor(name, 1);
+    }
+  }
+
   /** Sets the ATAR rendering mode to either raw hit segments or inferred tracks. */
   setAtarRenderMode(mode: 'raw' | 'track'): void {
     this.atarRenderMode = mode;
@@ -294,6 +348,50 @@ export class EventDisplay {
     this.atarCenter = box.getCenter(new Vector3());
     const size = box.getSize(new Vector3());
     this.atarRadius = Math.max(size.x, size.y, size.z) / 2;
+
+    this.addAtarCenterLine();
+  }
+
+  /** Adds a dotted crosshair through the ATAR center for depth perspective. */
+  private addAtarCenterLine(): void {
+    if (!this.atarCenter || this.atarRadius === undefined) {
+      return;
+    }
+
+    // Remove old center line if it exists
+    if (this.atarCenterLine) {
+      this.sceneManager.getScene().remove(this.atarCenterLine);
+    }
+
+    // Create a 3D dotted crosshair through the ATAR center
+    const lineLength = this.atarRadius * 2;
+    const geometry = new BufferGeometry();
+
+    // Three perpendicular lines: Z (vertical/beam), X, and Y
+    const positions = new Float32Array([
+      // Z-axis (beam direction)
+      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z - lineLength,
+      this.atarCenter.x, this.atarCenter.y, this.atarCenter.z + lineLength,
+      // X-axis
+      this.atarCenter.x - lineLength, this.atarCenter.y, this.atarCenter.z,
+      this.atarCenter.x + lineLength, this.atarCenter.y, this.atarCenter.z,
+      // Y-axis
+      this.atarCenter.x, this.atarCenter.y - lineLength, this.atarCenter.z,
+      this.atarCenter.x, this.atarCenter.y + lineLength, this.atarCenter.z,
+    ]);
+    geometry.setAttribute('position', new BufferAttribute(positions, 3));
+
+    const material = new LineDashedMaterial({
+      color: 0xFFFF00, // Bright yellow for visibility
+      dashSize: 0.5,
+      gapSize: 0.3,
+      linewidth: 2,
+    });
+
+    this.atarCenterLine = new Line(geometry, material);
+    this.atarCenterLine.name = 'AtarCenterLine';
+    this.atarCenterLine.computeLineDistances();
+    this.sceneManager.getScene().add(this.atarCenterLine);
   }
 
   /** Updates ATAR LOD visibility based on camera distance, respecting manual overrides. */
