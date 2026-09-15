@@ -17,45 +17,50 @@ jest.mock('jsroot/geom', () => ({
   }),
 }));
 
-import { Group, Mesh, BoxGeometry, MeshBasicMaterial } from 'three';
+import { Group, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, Object3D } from 'three';
 import { EventDisplay } from '../src/event-display';
-import { PhoenixLoader } from '../src/loaders/phoenix-loader';
+import { EventDataLoader } from '../src/loaders/event-data-loader';
+import { ColorManager } from '../src/managers/color-manager';
+
+/**
+ * Minimal stand-in for a real EventDataLoader (PhoenixLoader and its
+ * generic JSON demo schema have been removed) - just enough to exercise
+ * EventDisplay.loadEvent()'s scene-assembly logic (StateManager
+ * registration, camera refit, etc.) independent of any specific event
+ * data format.
+ */
+class FakeEventLoader extends EventDataLoader {
+  getEventList(): string[] {
+    return ['1/1'];
+  }
+  buildEventData(_rawSource: unknown, eventKey: string, _colorManager: ColorManager): Group {
+    const eventGroup = new Group();
+    eventGroup.name = eventKey;
+    const collectionGroup = new Group();
+    collectionGroup.name = 'TestTracks';
+    collectionGroup.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial()));
+    eventGroup.add(collectionGroup);
+    return eventGroup;
+  }
+}
 
 // EventDisplay.init() requires a real WebGL canvas, so these tests exercise
 // everything that doesn't need a browser: geometry/event loading against
 // the SceneManager, which is enough to validate the facade's wiring.
 describe('EventDisplay', () => {
-  it('adds procedurally described geometry to the scene', () => {
-    const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    eventDisplay.loadGeometry(
-      { name: 'Test Detector', elements: [{ type: 'cylinder', name: 'Barrel', radiusTop: 100, radiusBottom: 100, height: 200 }] },
-      'Test Detector',
-    );
-
-    const scene = eventDisplay.getScene();
-    const geometryGroup = scene.children.find((child) => child.name === 'Geometries')!;
-    expect(geometryGroup.children).toHaveLength(1);
-    expect(geometryGroup.children[0].name).toBe('Test Detector');
-  });
-
   it('loads event data and registers its collections in StateManager', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new PhoenixLoader();
-    const data = {
-      '1/1': {
-        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
-      },
-    };
+    const loader = new FakeEventLoader();
 
-    await eventDisplay.loadEvent(data, '1/1', loader);
+    await eventDisplay.loadEvent({}, '1/1', loader);
 
     expect(eventDisplay.getStateManager().getEventData()).toBe('1/1');
-    expect(eventDisplay.getStateManager().getCollections().map((c) => c.name)).toEqual(['GenericTracks']);
+    expect(eventDisplay.getStateManager().getCollections().map((c) => c.name)).toEqual(['TestTracks']);
   });
 
   it('loads real ROOT geometry and replaces prior geometry by default', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    eventDisplay.loadGeometry({ name: 'Old', elements: [] }, 'Old');
+    eventDisplay.loadGeometry(new Object3D(), 'Old');
 
     await eventDisplay.loadGeometryFromRoot('fake.root', 'PIONEER');
 
@@ -67,13 +72,8 @@ describe('EventDisplay', () => {
 
   it('setEventDataTimeCutoff() hides only time-tagged objects past the cutoff', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new PhoenixLoader();
-    const data = {
-      '1/1': {
-        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
-      },
-    };
-    const group = await eventDisplay.loadEvent(data, '1/1', loader);
+    const loader = new FakeEventLoader();
+    const group = await eventDisplay.loadEvent({}, '1/1', loader);
     const [track] = group.children[0].children;
     track.userData['time'] = 5;
 
@@ -89,13 +89,8 @@ describe('EventDisplay', () => {
 
   it('getEventDataTimeSeries() collects time/pdgid from every tagged object', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new PhoenixLoader();
-    const data = {
-      '1/1': {
-        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
-      },
-    };
-    const group = await eventDisplay.loadEvent(data, '1/1', loader);
+    const loader = new FakeEventLoader();
+    const group = await eventDisplay.loadEvent({}, '1/1', loader);
     const [track] = group.children[0].children;
     track.userData['time'] = 7;
     track.userData['pdgid'] = 11;
@@ -105,11 +100,8 @@ describe('EventDisplay', () => {
 
   it('clearEvent() empties the event data group and state', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new PhoenixLoader();
-    const data = {
-      '1/1': { Hits: { GenericHits: [{ pos: [0, 0, 0] as [number, number, number] }] } },
-    };
-    await eventDisplay.loadEvent(data, '1/1', loader);
+    const loader = new FakeEventLoader();
+    await eventDisplay.loadEvent({}, '1/1', loader);
 
     eventDisplay.clearEvent();
 
@@ -137,15 +129,10 @@ describe('EventDisplay', () => {
 
   it('getHaloTrackIds() reads the current event group\'s haloTrackIds userData', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new PhoenixLoader();
-    const data = {
-      '1/1': {
-        Tracks: { GenericTracks: [{ pos: [[0, 0, 0], [1, 1, 1]] as [number, number, number][] }] },
-      },
-    };
-    const group = await eventDisplay.loadEvent(data, '1/1', loader);
-    // PhoenixLoader doesn't populate haloTrackIds (only RntupleEventLoader
-    // does) - simulate it here to test EventDisplay's read side independently.
+    const loader = new FakeEventLoader();
+    const group = await eventDisplay.loadEvent({}, '1/1', loader);
+    // Only RntupleEventLoader populates haloTrackIds - simulate it here to
+    // test EventDisplay's read side independently.
     group.userData['haloTrackIds'] = new Set([7, 9]);
 
     expect(eventDisplay.getHaloTrackIds()).toEqual(new Set([7, 9]));
@@ -159,10 +146,9 @@ describe('EventDisplay', () => {
   it('focusOnCollection() floors the camera distance to a fraction of the whole scene, not just the target\'s own tiny size', () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     // A 100-unit-radius detector, e.g. real ROOT geometry at normal scale.
-    eventDisplay.loadGeometry(
-      { name: 'Detector', elements: [{ type: 'cylinder', name: 'Barrel', radiusTop: 100, radiusBottom: 100, height: 200 }] },
-      'Detector',
-    );
+    const detectorMesh = new Mesh(new CylinderGeometry(100, 100, 200), new MeshBasicMaterial());
+    detectorMesh.name = 'Barrel';
+    eventDisplay.loadGeometry(detectorMesh, 'Detector');
 
     // A sub-mm-scale object sitting at the origin, like one event's sparse
     // ATAR hit data - fitting to this alone (radius ~0.001) would put the

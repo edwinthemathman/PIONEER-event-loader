@@ -10,9 +10,6 @@ import {
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { EventDisplayService } from './services/event-display.service';
 
-/** Synthetic path used to select the procedural generic-detector geometry from the same dropdown as the real ROOT files. */
-const PROCEDURAL_GEOMETRY_PATH = '__procedural__';
-
 /**
  * Geometry that matches the bundled RNTuple simulation files. Confirmed by
  * reading each simulation file's embedded PIGeoHeader: michel_sim.root,
@@ -80,8 +77,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly title = signal('phoenix-app');
   protected readonly geometries = signal<GeometryVisibilityOption[]>([]);
   protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
-  protected readonly selectedGeometryFile = signal(PROCEDURAL_GEOMETRY_PATH);
-  protected readonly rootDemoVisible = signal(false);
+  protected readonly selectedGeometryFile = signal('');
   protected readonly simulationFiles = signal<SimulationFileOption[]>([]);
   protected readonly eventKeys = signal<string[]>([]);
   protected readonly currentEventIndex = signal(0);
@@ -133,16 +129,21 @@ export class App implements AfterViewInit, OnDestroy {
     });
 
     const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
-    this.geometryFiles.set([
-      { label: 'Generic Detector (procedural)', path: PROCEDURAL_GEOMETRY_PATH },
-      ...rootFiles,
-    ]);
+    this.geometryFiles.set(rootFiles);
 
-    // Default to the first real ROOT detector geometry.
-    await this.selectGeometryFile(rootFiles[0]);
-    await this.eventDisplayService.loadDemoEvent();
+    const simulationFiles = await this.eventDisplayService.listRootSimulationFiles();
+    this.simulationFiles.set(simulationFiles);
 
-    this.simulationFiles.set(await this.eventDisplayService.listRootSimulationFiles());
+    if (simulationFiles.length > 0) {
+      // Loads the matching detector geometry (see ensureSimulationGeometryLoaded())
+      // and event 0 of the first simulation together, so something real is on
+      // screen immediately with no user interaction.
+      await this.onSimulationFileSelected(simulationFiles[0]);
+    } else {
+      // Simulation ROOT files are local-only/gitignored (see .gitignore) - a
+      // fresh checkout without them still gets a default detector geometry.
+      await this.selectGeometryFile(rootFiles[0]);
+    }
   }
 
   ngOnDestroy(): void {
@@ -176,10 +177,7 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   private async selectGeometryFile(file: GeometryFileOption): Promise<void> {
-    const label =
-      file.path === PROCEDURAL_GEOMETRY_PATH
-        ? await this.loadProceduralGeometry()
-        : await this.loadRootGeometryFile(file);
+    const label = await this.loadRootGeometryFile(file);
 
     this.selectedGeometryFile.set(file.path);
     // Add detector geometry, ATAR LOD layers (detailed by default, proxy
@@ -201,23 +199,13 @@ export class App implements AfterViewInit, OnDestroy {
     ]);
   }
 
-  private async loadProceduralGeometry(): Promise<string> {
-    await this.eventDisplayService.loadDemoGeometry();
-    return 'Generic Detector';
-  }
-
   private async loadRootGeometryFile(file: GeometryFileOption): Promise<string> {
     await this.eventDisplayService.loadRootGeometry(file);
     return file.label;
   }
 
   async onFileSelected(file: File): Promise<void> {
-    if (file.name.endsWith('.root')) {
-      await this.eventDisplayService.loadRootFile(file);
-    } else {
-      const json = JSON.parse(await file.text());
-      await this.eventDisplayService.loadJsonEvent(json);
-    }
+    await this.eventDisplayService.loadRootFile(file);
     await this.syncAfterEventLoad();
   }
 
@@ -253,10 +241,6 @@ export class App implements AfterViewInit, OnDestroy {
     await this.syncAfterEventLoad();
   }
 
-  async onLoadRootDemo(): Promise<void> {
-    this.rootDemoVisible.set(await this.eventDisplayService.toggleRootDemo());
-  }
-
   async onInspectorToggled(): Promise<void> {
     const next = !this.inspectorOpen();
     this.inspectorOpen.set(next);
@@ -270,10 +254,6 @@ export class App implements AfterViewInit, OnDestroy {
    * scene's event data the same way underneath.
    */
   private async syncAfterEventLoad(): Promise<void> {
-    // Loading/switching any event clears the ROOT demo overlay along with
-    // it (see EventDisplayService.clearCurrentEvent()), so reset the toggle
-    // button to match.
-    this.rootDemoVisible.set(false);
     this.stopPlayback();
 
     this.eventKeys.set(this.eventDisplayService.getEventKeys());

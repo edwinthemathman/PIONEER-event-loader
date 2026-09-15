@@ -1,159 +1,174 @@
-# Particle Physics Event Display
+# PIONEER Event Display
 
-A three.js-based particle physics event display that loads detector geometry
-and event data (JSON or ROOT) and renders it in 3D, architected like CERN/HSF's
-[Phoenix](https://github.com/HSF/phoenix) - the web event display used by
-ATLAS, CMS, LHCb and FCC.
+A three.js-based 3D event display for the PIONEER experiment: it loads
+PIONEER's real detector geometry from ROOT `TGeoManager` files and real
+Monte Carlo simulation data from ROOT `RNTuple` files, and renders both
+together in the browser. Architected like CERN/HSF's
+[Phoenix](https://github.com/HSF/phoenix) — the web event display used by
+ATLAS, CMS, LHCb and FCC — but purpose-built for PIONEER rather than a
+generic/arbitrary-detector demo.
 
 ## Architecture
 
-This is a two-package monorepo (npm workspaces), mirroring Phoenix's own split
-between a framework-agnostic core and a UI reference app:
+Two-package monorepo (npm workspaces), mirroring Phoenix's own split between
+a framework-agnostic core and a UI reference app:
 
 ```
 packages/
 ├── phoenix-event-display/   # plain TypeScript core library - three.js scene
-│                              management, geometry import, and JSON/ROOT
-│                              event data loaders. No UI framework dependency.
+│                              management, ROOT geometry import, and RNTuple
+│                              event data loading. No UI framework dependency.
 └── phoenix-ng/               # Angular workspace (reference app)
     └── projects/
-        └── phoenix-app/      # the demo application
+        └── phoenix-app/      # the PIONEER event display application
 ```
 
 ### `phoenix-event-display`
 
-- `managers/` - `SceneManager`, `RendererManager`, `ControlsManager`
-  (OrbitControls), `SelectionManager` (click picking), `ColorManager`
-  (default colors per collection type), `ImportManager` (detector geometry),
+- `managers/` — `SceneManager`, `RendererManager`, `ControlsManager`
+  (freeform WASD fly controls, not orbit), `SelectionManager` (hover/click
+  picking), `ColorManager` (default colors per particle species),
+  `ImportManager` (real ROOT detector geometry import, ATAR LOD proxy
+  construction, geometry-group renaming for visibility toggles),
   `LoadingManager` (async progress), `StateManager` (current event +
   collection visibility), `UrlOptionsManager` (`?file=&type=` deep links).
-- `loaders/` - `EventDataLoader` (abstract contract), `PhoenixLoader` (native
-  JSON schema), `JSRootEventLoader` (reads `.root` files in-browser via the
-  `jsroot` npm package - no backend service).
-- `event-display.ts` - the `EventDisplay` facade that wires everything
+- `loaders/` — `EventDataLoader` (abstract contract), `RntupleEventLoader`
+  (reads PIONEER's real `ROOT::RNTuple` simulation format — tracker/ATAR/calo
+  hits, MC-truth info, time-tagged data), `JSRootEventLoader` (a thin probe
+  used only to sniff whether an uploaded `.root` file is actually an RNTuple
+  before handing it to `RntupleEventLoader`).
+- `event-display.ts` — the `EventDisplay` facade that wires everything
   together; this is the class a UI layer (Angular here, but any framework
   would work) talks to.
 
 ### `phoenix-ng`
 
-`phoenix-app` bootstraps `EventDisplay` on load, loads a real ROOT detector
-geometry (see below) and a sample JSON event, and renders them immediately.
-`src/app/components/event-display-toolbar/` holds the one UI component
-(`EventDisplayToolbar`) - reset/reframe the camera, switch detector geometry
-via a dropdown, toggle geometry visibility, load your own `.json`/`.root`
-file, or load the bundled real ROOT event-data sample.
+`phoenix-app` bootstraps `EventDisplay` on load, loads the first PIONEER
+detector geometry, and — if any bundled simulation files are present —
+automatically loads event 0 of the first one (see "Running it" below), so
+something real is visible immediately with no user interaction.
+`src/app/components/event-display-toolbar/` holds the toolbar
+(`EventDisplayToolbar`): reset/reframe the camera, focus the ATAR, switch
+detector geometry, toggle geometry group visibility
+(AtarDetailed/AtarProxy/TrackerSupport/HaloInstallation/Cabling), pick a
+bundled simulation file, browse events within an RNTuple file, scrub/play
+back an event chronologically (with an activity-scaled pacing mode for
+decay chains that span nanoseconds to microseconds), and load your own
+`.root` file. `src/app/components/data-inspector-panel/` shows every raw
+field of the currently loaded event.
 
 ## Detector geometry
 
-Two independent geometry pipelines exist:
+`ImportManager.loadGeometryFromRoot()` reads a ROOT file's `TGeoManager`
+object (the actual detector volume/shape/material tree ROOT uses) and
+converts it to three.js meshes via jsroot's own `build()` function from
+`jsroot/geom` — the same conversion ROOT's web geometry viewer uses. This is
+real, non-procedural detector geometry; there is no synthetic/placeholder
+geometry format in this app.
 
-- **Procedural** (`ImportManager.loadGeometryFromJSON`) - the small
-  declarative JSON primitive format described in "Simplifications" below.
-  Selectable in the toolbar as "Generic Detector (procedural)".
-- **Real ROOT geometry** (`ImportManager.loadGeometryFromRoot`) - reads a
-  ROOT file's `TGeoManager` object (the actual detector volume/shape/material
-  tree ROOT uses) and converts it to three.js meshes via jsroot's own
-  `build()` function from `jsroot/geom` - the same conversion ROOT's web
-  geometry viewer uses. This is real, non-procedural detector geometry.
+The bundled files under
+`packages/phoenix-ng/projects/phoenix-app/public/assets/geometry/pioneer/`
+are the PIONEER experiment's real detector geometry (ATAR, tracker,
+calorimeter, support structures), copied from a separately-imported
+`phoenix-pioneer` repository. The toolbar's "Detector geometry" dropdown
+lists all 8 files (registered in `assets/config/root-geometries.json`);
+selecting one replaces whatever geometry is currently shown and the camera
+automatically reframes to fit it.
 
-  The bundled files under `packages/phoenix-ng/projects/phoenix-app/public/assets/geometry/pioneer/`
-  are the PIONEER experiment's ATAR detector geometry, copied from a
-  separately-imported `phoenix-pioneer` repository (`packages/phoenix-pioneer/`,
-  its own git checkout). The toolbar's "Detector geometry" dropdown lists all
-  8 files (registered in `assets/config/root-geometries.json`) plus the
-  procedural option; selecting one replaces whatever geometry is currently
-  shown and the camera automatically reframes to fit it, since the files
-  range from ~45 to ~76 units across - very different scales than the
-  procedural detector's ~600-unit barrel.
+Within a loaded geometry, several structures are exposed as independently
+toggleable groups (`SceneManager.setGeometryVisibility()`, driven by
+`ImportManager`'s renaming pass over the ROOT volume tree):
 
-  **A non-obvious pitfall this hit**: jsroot does not use the npm `three`
-  package - it vendors a full copy of three.js source directly inside its
-  own package (`node_modules/jsroot/modules/three.mjs`, a different revision
-  than ours). Feeding jsroot's `build()` output directly into our own
-  `THREE.Scene` crashed the renderer (`matrixWorld.determinantAffine is not
-  a function`) because the two are entirely separate class hierarchies, even
-  at matching version numbers. The fix, in
-  `ImportManager.cloneIntoOwnThree()`: walk jsroot's output tree and rebuild
-  an equivalent tree using our own three.js classes, copying only plain data
-  (buffer attribute arrays, material color/opacity, local transform) across
-  the boundary - never passing a jsroot-constructed object into our renderer.
+- `AtarDetailed` / `AtarProxy` — LOD pair for the ATAR target, switched
+  automatically by camera distance (manual toggling overrides the LOD).
+- `TrackerSupport`, `HaloInstallation` — large support/enclosure structures
+  that otherwise occlude the ATAR and calorimeter crystals from most camera
+  angles; default visible.
+- `Cabling` — ~240 cable/conduit meshes forming a dense shell around the
+  whole inner detector; pure engineering clutter with no physics meaning,
+  default hidden.
+- `TrackerLayers`, `CrystalShell` — detector infrastructure (sensors and
+  calorimeter crystals); default visible, with a distinct visual treatment
+  (muted blue-cyan, slightly transparent) to distinguish them from event
+  data particles.
 
-## Event data formats
+**A non-obvious pitfall this hit**: jsroot does not use the npm `three`
+package — it vendors a full copy of three.js source directly inside its own
+package (`node_modules/jsroot/modules/three.mjs`, a different revision than
+ours). Feeding jsroot's `build()` output directly into our own `THREE.Scene`
+crashed the renderer (`matrixWorld.determinantAffine is not a function`)
+because the two are entirely separate class hierarchies, even at matching
+version numbers. The fix, in `ImportManager.cloneIntoOwnThree()`: walk
+jsroot's output tree and rebuild an equivalent tree using our own three.js
+classes, copying only plain data (buffer attribute arrays, material
+color/opacity, local transform) across the boundary — never passing a
+jsroot-constructed object into our renderer.
 
-**JSON** (`PhoenixLoader`) uses Phoenix's own nested schema, confirmed against
-a real upstream sample (`HSF/phoenix` `assets/files/event_data/atlas.json`):
+## Simulation event data
 
-```json
-{ "<run>/<event>": { "<ObjectType>": { "<CollectionName>": [ { "...": "..." } ] } } }
-```
+**RNTuple** (`RntupleEventLoader`) reads PIONEER's real Monte Carlo
+simulation output — `ROOT::RNTuple` objects written by PIONEER's simulation
+framework, via jsroot's lower-level `jsroot/rntuple` + `jsroot/tree` APIs.
+Four decay-chain samples are bundled locally (see `.gitignore` — these are
+local-only, not committed to the repo) and registered in
+`assets/config/root-simulations.json`:
 
-This skeleton implements the `Tracks` (`pos: [x,y,z][]`) and `Hits`
-(`pos: [x,y,z]`) object types.
+- Michel (π⁺→μ⁺→e⁺ chain)
+- Pienu (π⁺→e⁺ direct)
+- Pidif (π⁺ decay-in-flight)
+- Mudif (μ decay-in-flight)
 
-**ROOT** (`JSRootEventLoader`) reads a real ROOT file client-side via
-`jsroot`. The bundled sample (`assets/files/root/tracks_hits.root`, fetched
-from upstream Phoenix) turned out to store its data not as a `TTree`, but as
-two `TList` objects at the file's root - `tracks` (a list of `TEveTrack`
-objects) and `hits` (a list of `TEvePointSet` objects), each carrying a flat
-`fP` array of `[x,y,z]` coordinates and a point count `fN`. The loader reads
-exactly that structure. It has no fixed run/event numbering, so the whole
-file is treated as one event snapshot.
+Each file holds hundreds of real events; `RntupleEventLoader` renders the
+`tracker`, `atar`, and `calo` collections as three sibling groups, all with
+real time-tagged hits (nanosecond MC-truth timing), enabling the toolbar's
+time scrubber/playback and per-species particle counts. Simulation files
+carry no detector geometry of their own — selecting one from the toolbar's
+"Simulation" dropdown automatically switches to the one PIONEER geometry
+file confirmed to match their calorimeter/DTAR volume IDs
+(`assets/geometry/pioneer/default-lyso.root`) if it isn't already selected.
+
+Uploading your own `.root` file via "Load event file" is also supported, but
+only real RNTuple files are accepted — `EventDisplayService.loadRootFile()`
+opens the file, confirms it's an RNTuple via `isRNTupleFile()`, and throws a
+clear error for anything else (there is no other/legacy event data format
+in this app).
 
 ## ROOT data pipeline
 
-Both kinds of `.root` files this app reads - detector geometry and event
-data - go through the same four stages, even though what's actually being
-parsed/converted differs:
+Both kinds of `.root` files this app reads — detector geometry and
+simulation event data — go through the same four stages, even though what's
+actually being parsed/converted differs:
 
-1. **Fetch** - raw bytes over HTTP (or from a browser file picker), via
+1. **Fetch** — raw bytes over HTTP (or from a browser file picker), via
    `fetch()`/`arrayBuffer()` in `EventDisplayService`.
-2. **Parse** (`jsroot/io`'s `openFile()`/`readObject()`) - deserializes
-   ROOT's binary format into plain JS objects. One `readObject()` call
-   returns an object's *entire* nested structure at once:
-   - Geometry: a `TGeoManager`'s full placement tree -
-     `fMasterVolume` (`TGeoVolume`) -> `fNodes` (`TObjArray`) ->
-     `TGeoNodeMatrix` entries, each carrying an `fMatrix`
-     (`TGeoHMatrix`, holding `fTranslation`/`fRotationMatrix` - *where* a
-     shape sits) and an `fVolume.fShape` (a `TGeoShape`, e.g.
-     `TGeoCompositeShape` - *what* the shape actually is).
-   - Event data: two flat `TList`s, `tracks` and `hits`, of
-     `TEveTrack`/`TEvePointSet` objects. Each is just an `fN` point count
-     plus a flat `fP` coordinate array (`[x0,y0,z0, x1,y1,z1, ...]`) - no
-     transform, no shape, no hierarchy.
+2. **Parse** (`jsroot/io`'s `openFile()`/`readObject()`, or `jsroot/rntuple`'s
+   `readHeaderFooter()`/`rntupleProcess()` for RNTuple data) — deserializes
+   ROOT's binary format into plain JS objects:
+   - Geometry: a `TGeoManager`'s full placement tree — `fMasterVolume`
+     (`TGeoVolume`) → `fNodes` (`TObjArray`) → `TGeoNodeMatrix` entries,
+     each carrying an `fMatrix` (`TGeoHMatrix`, holding
+     `fTranslation`/`fRotationMatrix` — *where* a shape sits) and an
+     `fVolume.fShape` (a `TGeoShape`, e.g. `TGeoCompositeShape` — *what* the
+     shape actually is).
+   - Event data: an `RNTuple`'s field tree, read entry-by-entry via a
+     `TSelector` — each entry holds `RVec<PIMCTracker>`/`RVec<PIMCAtar>`/
+     `PIMCCaloRaw` style structures with real per-hit position, energy
+     deposit, PDG ID, and time.
 3. **Convert to three.js**:
-   - Geometry: `jsroot/geom`'s `build()` tessellates each `TGeoShape` into
-     a triangle mesh and converts each node's `fMatrix` into a three.js
+   - Geometry: `jsroot/geom`'s `build()` tessellates each `TGeoShape` into a
+     triangle mesh and converts each node's `fMatrix` into a three.js
      `position`/`quaternion`. Since jsroot vendors its own three.js
      internally, `ImportManager.cloneIntoOwnThree()` then rebuilds that
      whole tree a *second* time using this app's own three.js classes (see
      "Detector geometry" above for why).
-   - Event data: `JSRootEventLoader.flatPointsToVector3()` decodes each
-     object's `fP`/`fN` into `Vector3[]`; tracks become `TubeGeometry`
-     meshes (`buildTrack()`), while all hit points across every
-     `TEvePointSet` get batched into one shared `THREE.Points` cloud
-     (`buildPointCloud()`) rather than one mesh per point, since a real hit
-     collection can carry hundreds of thousands of points.
-4. **Scene assembly** - both land in the same `THREE.Scene`, under separate
+   - Event data: `RntupleEventLoader` turns tracker hits into
+     `TubeGeometry`-based tracks (`buildTrack()`), and ATAR/calo hits into
+     point markers (`buildHit()`), tagging every object's `userData` with
+     its real MC time and PDG ID for the scrubber and species legend.
+4. **Scene assembly** — both land in the same `THREE.Scene`, under separate
    top-level `Geometries`/`EventData` groups (`SceneManager`), and
    `EventDisplay`'s camera-framing step refits the camera to whatever's
-   currently loaded across both groups after every load - without this,
-   freshly-loaded data at a different scale/position than the current
-   camera view would be added to the scene correctly but never actually
-   appear on screen.
-
-Everything else present in a real file but never read by this pipeline -
-ROOT/`TObject`-inherited bookkeeping (`fUniqueID`, `fBits`), navigation and
-validation metadata (`fNumber`, `fNovlp`, `fOverlaps`), display hints
-(`fMarkerColor`, `fLineColor`), and free-text metadata (`fName`, `fTitle`,
-which for a real physics file can encode things like particle momentum) -
-gets fully deserialized by jsroot off disk regardless, since there's no way
-to selectively parse only "the interesting fields" out of ROOT's binary
-format, but is simply never touched by any line of this app's code.
-
-Real numbers, from the bundled files: `assets/geometry/pioneer/default-lyso.root`'s
-`TGeoManager` produces 983 meshes / 198,996 vertices across its `mother`
-volume's node tree; `assets/files/root/tracks_hits.root`'s two `TList`s
-produce 143 track meshes and one ~168k-point hit cloud.
+   currently loaded after every load.
 
 ## Running it
 
@@ -163,46 +178,45 @@ npm run dev
 ```
 
 `npm run dev` serves the Angular app directly from the repo root (it proxies
-to `phoenix-ng`'s `ng serve`) - no separate library build step, since
+to `phoenix-ng`'s `ng serve`) — no separate library build step, since
 `phoenix-app` consumes `phoenix-event-display` via a TS path mapping straight
 to its `src/`, not a built `dist/`. `npm test` runs the core library's Jest
 suite; `npm run build` produces the production Angular bundle.
 
-Then open http://localhost:4200 - the real PIONEER "Base" ROOT detector
-geometry and three sample tracks/hits render immediately. Use the "Detector
-geometry" dropdown to switch between the 8 bundled real ROOT geometry files
-(or the procedural generic detector); the camera reframes automatically.
-Click "Load ROOT demo" to additionally load the bundled ROOT *event* file
-(143 tracks, ~168k hit points) on top of whichever geometry is shown.
+Then open http://localhost:4200. If the bundled simulation files (see
+`.gitignore` — `assets/files/root/simulations/`, not committed; ask a
+teammate for them) are present locally, the app loads the matching PIONEER
+detector geometry and event 0 of the first simulation automatically.
+Otherwise it falls back to showing just the first real ROOT detector
+geometry with no event data. Use the "Detector geometry" dropdown to switch
+between the 8 bundled real geometry files, and the "Simulation" dropdown to
+load any of the four decay-chain samples — the camera reframes automatically
+either way.
 
 ## Simplifications vs. upstream Phoenix
 
-This is a first-pass skeleton, deliberately right-sized rather than a full
-port. Every deviation below is intentional:
+This is a right-sized, PIONEER-specific skeleton rather than a full port.
+Every deviation below is intentional:
 
-- **No Yarn/Lerna** - plain npm workspaces instead.
+- **No Yarn/Lerna** — plain npm workspaces instead.
 - **Managers not implemented**: `ui-manager`, `session-manager`,
   `effects-manager` (post-processing), `export-manager`, VR/XR support,
-  custom fonts. `import-manager` only supports a small declarative JSON
-  geometry format (cylinder/ring primitives), not GLTF/OBJ/GDML - no real
-  detector CAD assets are bundled.
-- **Only two event data loaders**: `PhoenixLoader` (JSON) and
-  `JSRootEventLoader` (ROOT). Experiment-specific formats (JiveXML, CMS,
-  EDM4hep, PhysLite, TrackML) are not implemented.
+  custom fonts.
+- **Only real ROOT geometry/event data** — no GLTF/OBJ, no generic/
+  procedural detector format, and no JSON event-data schema. `import-manager`
+  only reads real ROOT `TGeoManager` files; `loaders/` only reads real
+  RNTuple simulation data. Experiment-specific non-ROOT formats (JiveXML,
+  CMS, EDM4hep, PhysLite, TrackML) are not implemented.
 - **Track rendering**: uses `THREE.TubeGeometry` along a `CatmullRomCurve3`
   instead of Phoenix's custom fat-line `BufferGeometry` + shader mesh.
   Visually similar (a thick, colored track), far simpler, no custom shader.
-- **Hit rendering**: small hand-written JSON hits render as individual
-  sphere meshes; large ROOT hit collections render as a single batched
-  `THREE.Points` cloud (individual meshes would be far too many draw calls
-  for ~168k points).
-- **UI component catalog**: only one real component, `EventDisplayToolbar`
-  (reset camera, toggle geometry, load a file), living directly in
-  `phoenix-app` rather than a separate library. Upstream Phoenix's actual UI
-  component catalog is much larger (collection info panels, PDG lookup, VR
-  entry point, etc.) and does warrant its own library package there.
+- **UI component catalog**: two real components, `EventDisplayToolbar` and
+  `DataInspectorPanel`, living directly in `phoenix-app` rather than a
+  separate library. Upstream Phoenix's actual UI component catalog is much
+  larger (collection info panels, PDG lookup, VR entry point, etc.) and does
+  warrant its own library package there.
 - **No debug GUI panel** (e.g. `dat.gui`/`lil-gui` for tweaking wireframe/
-  colors live) - a natural follow-up, not included here.
+  colors live) — a natural follow-up, not included here.
 - **Angular version**: uses Angular 20 (the latest version compatible with
   the available Node.js version) rather than whatever version real Phoenix
   currently targets, and follows Angular 20's standalone-component /
@@ -211,4 +225,4 @@ port. Every deviation below is intentional:
 - **ROOT geometry bundle size**: the 8 PIONEER `.root` geometry files add
   ~6.6MB to the repo/bundle. Real Phoenix instead loads geometry from a
   configurable URL rather than bundling files directly; that's a reasonable
-  follow-up if this needs to scale beyond a fixed demo set.
+  follow-up if this needs to scale beyond a fixed detector set.

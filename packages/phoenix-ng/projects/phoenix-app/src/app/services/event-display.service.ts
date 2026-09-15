@@ -1,12 +1,9 @@
 import { Injectable } from '@angular/core';
-import { Group } from 'three';
 import {
   EventDisplay,
-  PhoenixLoader,
   JSRootEventLoader,
   RntupleEventLoader,
   isRNTupleFile,
-  DetectorGeometryDescription,
   HoverCallback,
 } from 'phoenix-event-display';
 
@@ -30,8 +27,6 @@ export interface RootSimulationFile {
 @Injectable({ providedIn: 'root' })
 export class EventDisplayService {
   private eventDisplay?: EventDisplay;
-  private readonly phoenixLoader = new PhoenixLoader();
-  private rootDemoGroup?: Group;
   private eventTimeRange: { min: number; max: number } | null = null;
 
   // Real RNTuple files (michel_sim.root/pienu_sim.root) hold hundreds of
@@ -53,12 +48,6 @@ export class EventDisplayService {
       throw new Error('EventDisplayService.init() must be called first');
     }
     return this.eventDisplay;
-  }
-
-  async loadDemoGeometry(): Promise<void> {
-    const response = await fetch('assets/geometry/generic/generic-detector.json');
-    const description = (await response.json()) as DetectorGeometryDescription;
-    this.getEventDisplay().loadGeometry(description, description.name);
   }
 
   /** Lists the real ROOT detector geometry files available under assets/geometry/pioneer/. */
@@ -84,68 +73,26 @@ export class EventDisplayService {
     await this.getEventDisplay().loadGeometryFromRoot(buffer, file.label);
   }
 
-  async loadDemoEvent(): Promise<void> {
-    const response = await fetch('assets/files/event_data/default-event.json');
-    const json = await response.json();
-    await this.loadJsonEvent(json);
-  }
-
-  /** Loads event data already in the native Phoenix JSON schema (e.g. from a user-selected file), replacing whatever event data is currently shown. */
-  async loadJsonEvent(json: unknown): Promise<void> {
-    this.clearCurrentEvent();
-    this.resetRntupleBrowsing();
-    const [eventKey] = await this.phoenixLoader.getEventList(json);
-    await this.getEventDisplay().loadEvent(json, eventKey, this.phoenixLoader);
-    this.eventTimeRange = null;
-  }
-
   /**
-   * Toggles the bundled real ROOT sample (upstream Phoenix's tracks_hits.root)
-   * on top of whichever geometry/event is currently shown. Fetches and builds
-   * it once, then just flips visibility on subsequent calls so re-toggling is
-   * instant and doesn't touch the rest of the scene. Returns the new visible state.
-   */
-  async toggleRootDemo(): Promise<boolean> {
-    if (this.rootDemoGroup) {
-      this.rootDemoGroup.visible = !this.rootDemoGroup.visible;
-      return this.rootDemoGroup.visible;
-    }
-
-    const loader = new JSRootEventLoader();
-    const file = await loader.openRootFile('assets/files/root/tracks_hits.root');
-    const eventKey = (await loader.getEventList(file)).join('+') || 'event';
-    this.rootDemoGroup = await this.getEventDisplay().loadEvent(file, eventKey, loader);
-    return true;
-  }
-
-  /**
-   * Loads any ROOT file (URL or browser File), replacing whatever event
-   * data is currently shown. The old TList/TEveTrack demo format and real
-   * PIONEER RNTuple data both use the ".root" extension, so the file is
-   * opened once and inspected to pick the right loader - see
-   * isRNTupleFile(). RNTuple files hold many real events per file, unlike
-   * the old format's single synthetic snapshot - this loads the first one
-   * and keeps the opened file/loader around so loadRntupleEvent() can switch
-   * to any of the others afterward without re-reading the file from scratch.
+   * Loads a PIONEER RNTuple simulation file (URL or browser File),
+   * replacing whatever event data is currently shown. RNTuple files hold
+   * many real events per file - this loads the first one and keeps the
+   * opened file/loader around so loadRntupleEvent() can switch to any of
+   * the others afterward without re-reading the file from scratch.
    */
   async loadRootFile(source: string | File): Promise<void> {
     const probeLoader = new JSRootEventLoader();
     const file = await probeLoader.openRootFile(source);
 
-    if (isRNTupleFile(file)) {
-      const loader = new RntupleEventLoader();
-      this.eventKeys = await loader.getEventList(file);
-      this.rntupleLoader = loader;
-      this.rntupleFile = file;
-      await this.loadRntupleEvent(0);
-      return;
+    if (!isRNTupleFile(file)) {
+      throw new Error('Unsupported ROOT file: expected a PIONEER RNTuple simulation file.');
     }
 
-    this.resetRntupleBrowsing();
-    this.clearCurrentEvent();
-    const eventKey = (await probeLoader.getEventList(file)).join('+') || 'event';
-    await this.getEventDisplay().loadEvent(file, eventKey, probeLoader);
-    this.eventTimeRange = null;
+    const loader = new RntupleEventLoader();
+    this.eventKeys = await loader.getEventList(file);
+    this.rntupleLoader = loader;
+    this.rntupleFile = file;
+    await this.loadRntupleEvent(0);
   }
 
   /**
@@ -201,10 +148,9 @@ export class EventDisplayService {
     this.getEventDisplay().setEventDataTimeCutoff(cutoff);
   }
 
-  /** Clears all currently loaded event data, including the ROOT demo overlay if toggled on (its stale group reference would otherwise linger after being removed from the scene). Called before loading any single event - a brand new file *and* switching to a different event within the same RNTuple file both go through this. */
+  /** Clears all currently loaded event data. Called before loading any single event - a brand new file *and* switching to a different event within the same RNTuple file both go through this. */
   private clearCurrentEvent(): void {
     this.getEventDisplay().clearEvent();
-    this.rootDemoGroup = undefined;
     this.eventTimeRange = null;
   }
 

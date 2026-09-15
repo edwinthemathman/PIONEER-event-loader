@@ -55,7 +55,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() geometries: GeometryVisibilityOption[] = [];
   @Input() geometryFiles: GeometryFileOption[] = [];
   @Input() selectedGeometryFile = '';
-  @Input() rootDemoVisible = false;
   /** Known real simulation files (e.g. michel_sim.root/pienu_sim.root) offered as a load shortcut alongside the raw file input. */
   @Input() simulationFiles: SimulationFileOption[] = [];
   /** All event keys ("run/event") in the currently loaded RNTuple file - empty hides the event selector (e.g. a JSON or old-format ROOT load has only one, synthetic event). */
@@ -79,7 +78,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() focusAtar = new EventEmitter<void>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
-  @Output() loadRootDemo = new EventEmitter<void>();
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
   @Output() playToggled = new EventEmitter<void>();
@@ -99,10 +97,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onFocusAtar(): void {
     this.focusAtar.emit();
-  }
-
-  onLoadRootDemo(): void {
-    this.loadRootDemo.emit();
   }
 
   onToggleGeometry(name: string): void {

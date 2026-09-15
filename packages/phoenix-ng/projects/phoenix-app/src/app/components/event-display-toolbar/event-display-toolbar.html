@@ -1,9 +1,6 @@
 <div class="toolbar">
   <button type="button" (click)="onResetCamera()">Reset camera</button>
   <button type="button" (click)="onFocusAtar()">Focus ATAR</button>
-  <button type="button" (click)="onLoadRootDemo()">
-    {{ rootDemoVisible ? 'Hide ROOT demo' : 'Load ROOT demo' }}
-  </button>
 
   @if (geometryFiles.length) {
     <label class="geometry-file-select">
@@ -51,7 +48,7 @@
 
   <label class="file-input">
     Load event file
-    <input type="file" accept=".json,.root" (change)="onFileInputChange($event)" />
+    <input type="file" accept=".root" (change)="onFileInputChange($event)" />
   </label>
 
   @if (eventKeys.length) {

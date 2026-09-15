@@ -10,7 +10,6 @@ export * from './managers/selection-manager';
 export * from './managers/state-manager';
 export * from './managers/url-options-manager';
 export * from './loaders/event-data-loader';
-export * from './loaders/phoenix-loader';
 export * from './loaders/jsroot-event-loader';
 export * from './loaders/rntuple-event-loader';
 export * from './loaders/objects/tracks';

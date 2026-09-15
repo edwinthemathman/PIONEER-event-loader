@@ -4,7 +4,7 @@ import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
 import { SelectionManager, HoverCallback } from './managers/selection-manager';
 import { ColorManager } from './managers/color-manager';
-import { ImportManager, DetectorGeometryDescription } from './managers/import-manager';
+import { ImportManager } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
 import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
@@ -112,12 +112,9 @@ export class EventDisplay {
     window.removeEventListener('resize', this.onWindowResize);
   }
 
-  /** Adds detector geometry, either a declarative JSON description or a pre-built Object3D. */
-  loadGeometry(geometry: DetectorGeometryDescription | Object3D, name: string): void {
-    const group =
-      geometry instanceof Object3D
-        ? this.importManager.importObject(geometry)
-        : this.importManager.loadGeometryFromJSON(geometry);
+  /** Adds a pre-built Object3D as detector geometry. */
+  loadGeometry(geometry: Object3D, name: string): void {
+    const group = this.importManager.importObject(geometry);
     this.sceneManager.addGeometry(group, name);
     this.frameScene();
   }
