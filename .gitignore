@@ -6,6 +6,7 @@ dist/
 main.zip
 simulation output.zip
 simulation-output/
+HANDOFF.md
 
 # Real PIONEER simulation files, mirrored into the Angular app's assets so
 # the toolbar's Simulation dropdown can fetch() them by URL like it does for
