@@ -25,8 +25,11 @@ import {
  * here we use a TubeGeometry along a smooth curve through the points
  * instead - visually similar (a thick, colored track) with no custom
  * shader code.
+ *
+ * Default radius (0.2) is scaled to detector geometry (mm): thin enough to
+ * not dominate the view but thick enough to see clearly.
  */
-export function buildTrack(points: Vector3[], color: Color, radius = 1.5): Mesh {
+export function buildTrack(points: Vector3[], color: Color, radius = 0.2): Mesh {
   const curve = new CatmullRomCurve3(points);
   const segments = Math.max(points.length * 8, 16);
   const geometry = new TubeGeometry(curve, segments, radius, 8, false);

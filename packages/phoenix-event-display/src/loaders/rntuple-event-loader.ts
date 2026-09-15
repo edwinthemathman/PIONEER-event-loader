@@ -97,8 +97,9 @@ interface PIMCAtar {
 
 // ATAR hits are steps within one 0.2mm-pitch strip - use a small but visible
 // radius so they can be seen without completely dominating the view. Individual
-// steps are then scaled by edep to show energy deposition variations.
-const ATAR_HIT_RADIUS = 0.5;
+// steps are then scaled by edep to show energy deposition variations. Sized
+// relative to the new default track radius (0.2) for proper proportions.
+const ATAR_HIT_RADIUS = 0.3;
 
 /**
  * MC-truth calo hit data (PIONEER's PIMCCalo class,
