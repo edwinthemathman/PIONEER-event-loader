@@ -1,6 +1,7 @@
 import { Box3, Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { FreeCameraControls } from './free-camera-controls';
 import { DEFAULT_CAMERA } from '../helpers/constants';
+import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
 
 /**
  * Owns the camera and its controls. Uses a sandbox-game-style freecam
@@ -56,9 +57,17 @@ export class ControlsManager {
    * looks reasonable instead of leaving the camera at a fixed distance
    * tuned for whichever geometry loaded first. Also rescales the freecam's
    * fly speed to match, so flying feels reasonable at either scale.
+   *
+   * Any subtree tagged with `EXCLUDE_FROM_CAMERA_FIT` in its `userData`
+   * (see helpers/bounding-box.ts) — e.g. RntupleEventLoader's calo-shower
+   * collection, whose real coordinates can be ~100x larger than the
+   * tracker/atar/geometry scale — is excluded from this box, so a single
+   * far-flung outlier hit doesn't blow up the framing and fly the camera
+   * out until everything else shrinks to invisibility.
    */
   fitToObject(object: Object3D, paddingFactor = 1.8): void {
-    const box = new Box3().setFromObject(object);
+    const box = new Box3();
+    expandBoxExcludingFlagged(box, object);
     if (box.isEmpty()) {
       return;
     }

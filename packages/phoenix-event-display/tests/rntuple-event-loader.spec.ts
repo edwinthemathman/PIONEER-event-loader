@@ -1,4 +1,5 @@
 import { ColorManager } from '../src/managers/color-manager';
+import { EXCLUDE_FROM_CAMERA_FIT } from '../src/helpers/bounding-box';
 
 // jsroot is ESM/`import.meta`-only and can't be transformed by Jest, so -
 // same as jsroot-event-loader.spec.ts - real jsroot internals are never
@@ -157,6 +158,7 @@ describe('RntupleEventLoader', () => {
 
     const caloGroup = group.children.find((child) => child.name === 'RNTupleCalo')!;
     expect(caloGroup.children).toHaveLength(2);
+    expect(caloGroup.userData[EXCLUDE_FROM_CAMERA_FIT]).toBe(true);
 
     const [gamma, positron] = caloGroup.children as any[];
     // rad=10, theta=phi=pi/2 -> (10*sin(pi/2)*cos(0), 10*sin(pi/2)*sin(0), 10*cos(pi/2)) = (10, 0, 0)

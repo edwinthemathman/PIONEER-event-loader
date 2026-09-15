@@ -12,6 +12,7 @@ import { TSelector } from 'jsroot/tree';
 import { EventDataLoader } from './event-data-loader';
 import { ColorManager } from '../managers/color-manager';
 import { buildTrack, buildHit } from './objects/tracks';
+import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 
 interface RootFieldDescriptor {
   fieldName: string;
@@ -326,6 +327,14 @@ export class RntupleEventLoader extends EventDataLoader {
     if (caloRaw && caloShowerCount > 0) {
       const collectionGroup = new Group();
       collectionGroup.name = 'RNTupleCalo';
+      // av_rad can be as large as ~14,600mm for real showers (see PIMCCalo's
+      // doc comment above) - far outside the tracker/atar/geometry's ~100-unit
+      // scale. Left in the camera-framing bounding box, a single outlier shower
+      // blows up ControlsManager.fitToObject()'s box and flies the camera out
+      // to a distance where the tracker/atar/geometry shrink to invisibility.
+      // Calo hits still render and are still hoverable (e.g. via the freecam) -
+      // they're just excluded from what decides where the camera starts.
+      collectionGroup.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
 
