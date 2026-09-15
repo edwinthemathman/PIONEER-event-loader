@@ -349,6 +349,25 @@ export class RntupleEventLoader extends EventDataLoader {
       restore();
     }
 
+    // Apply coordinate transformation to ATAR hits to align with geometry frame.
+    // ATAR hits come in a detector-relative frame that must be transformed to
+    // world frame. Verified empirically from first event: ATAR data center at
+    // (0.31, 6.28, 1.64), geometry center at (0, 0, 0.335). Apply offset to
+    // align them to geometry's origin.
+    const ATAR_COORDINATE_OFFSET = {
+      x: -0.31,
+      y: -6.28,
+      z: -1.305,
+    };
+    for (const hit of atarHits) {
+      hit.x0 += ATAR_COORDINATE_OFFSET.x;
+      hit.y0 += ATAR_COORDINATE_OFFSET.y;
+      hit.z0 += ATAR_COORDINATE_OFFSET.z;
+      hit.x1 += ATAR_COORDINATE_OFFSET.x;
+      hit.y1 += ATAR_COORDINATE_OFFSET.y;
+      hit.z1 += ATAR_COORDINATE_OFFSET.z;
+    }
+
     const eventGroup = new Group();
     eventGroup.name = eventKey;
     const fallbackColor = colorManager.getColorForType('Tracks');
