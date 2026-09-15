@@ -52,13 +52,38 @@ const FAKE_ENTRIES = [
     atar: [
       { pxlID: 100002, pdgid: 13, trackID: 5, edep: 0.03, time: 1, dt: 0.01, x0: 0, y0: 0, z0: 0, x1: 0.2, y1: 0, z1: 0 },
     ],
+    // fPos0/fPos1 are nested ROOT::Math::PositionVector3D objects and fVID
+    // is a raw Geant4 volume ID, not a flat fPos0_x / ASCII-char encoding -
+    // both confirmed against real pienu_sim.root data (see PIMCUpstream's
+    // doc comment in rntuple-event-loader.ts).
     upstream: [
-      // DTAR hit (fVID=100='d')
-      { fPos0_x: 0, fPos0_y: 0, fPos0_z: -50, fPos1_x: 0, fPos1_y: 0, fPos1_z: -49, fTime: 0.5, fPID: 13, fVID: 100, fTID: 5 },
+      // DTAR hit (fVID=99999)
+      {
+        fPos0: { fCoordinates: { fX: 0, fY: 0, fZ: -50 } },
+        fPos1: { fCoordinates: { fX: 0, fY: 0, fZ: -49 } },
+        fTime: 0.5,
+        fPID: 13,
+        fVID: 99999,
+        fTID: 5,
+      },
       // Halo-monitor hit whose track also hit the ATAR - not a halo-only candidate
-      { fPos0_x: 5, fPos0_y: 5, fPos0_z: -200, fPos1_x: 5, fPos1_y: 5, fPos1_z: -199, fTime: 0.2, fPID: 13, fVID: 104, fTID: 5 },
+      {
+        fPos0: { fCoordinates: { fX: 5, fY: 5, fZ: -200 } },
+        fPos1: { fCoordinates: { fX: 5, fY: 5, fZ: -199 } },
+        fTime: 0.2,
+        fPID: 13,
+        fVID: 600000,
+        fTID: 5,
+      },
       // Halo-monitor hit whose track never hit the ATAR - a halo-only candidate
-      { fPos0_x: -5, fPos0_y: -5, fPos0_z: -210, fPos1_x: -5, fPos1_y: -5, fPos1_z: -209, fTime: 0.1, fPID: 211, fVID: 104, fTID: 7 },
+      {
+        fPos0: { fCoordinates: { fX: -5, fY: -5, fZ: -210 } },
+        fPos1: { fCoordinates: { fX: -5, fY: -5, fZ: -209 } },
+        fTime: 0.1,
+        fPID: 211,
+        fVID: 600002,
+        fTID: 7,
+      },
     ],
   },
 ];

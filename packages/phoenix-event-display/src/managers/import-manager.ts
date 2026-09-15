@@ -159,7 +159,13 @@ export class ImportManager {
     // Wrap ATAR geometry for LOD rendering: find the detailed ATAR container,
     // rename it to 'AtarDetailed', compute its bounding box, and create a
     // sibling 'AtarProxy' for use at large camera distances.
-    const atarDetailed = this.findObjectByName(cloned, 'atar_container_box');
+    //
+    // Real geometry names carry a Geant4 volume-ID suffix (confirmed
+    // against default-lyso.root: "atar_container_box_666", not the bare
+    // "atar_container_box" originally assumed - same suffixing convention
+    // seen on crystal meshes, see crystal-matcher.ts), so this matches by
+    // prefix rather than exact name.
+    const atarDetailed = this.findObjectByNamePrefix(cloned, 'atar_container_box');
     if (atarDetailed) {
       const atarDetailedParent = atarDetailed.parent;
       atarDetailed.name = 'AtarDetailed';
@@ -259,6 +265,24 @@ export class ImportManager {
     }
     for (const child of node.children) {
       const found = this.findObjectByName(child, name);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Same as findObjectByName(), but matches PIONEER's real
+   * "<name>_<volumeId>" node naming (e.g. "atar_container_box_666") as well
+   * as a bare, unsuffixed name.
+   */
+  private findObjectByNamePrefix(node: Object3D, prefix: string): Object3D | undefined {
+    if (node.name === prefix || node.name.startsWith(`${prefix}_`)) {
+      return node;
+    }
+    for (const child of node.children) {
+      const found = this.findObjectByNamePrefix(child, prefix);
       if (found) {
         return found;
       }

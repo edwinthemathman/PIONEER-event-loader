@@ -2,27 +2,41 @@ import { Group, Vector3, Box3, Mesh } from 'three';
 
 /**
  * Represents a calorimeter crystal's location for matching hit positions.
+ * `volumeId` is the Geant4 physical-volume ID baked into the mesh's own
+ * name by jsroot's geometry builder - see buildCrystalIndex() for why this
+ * is also exactly PIMCCalo.caloID, confirmed against real
+ * default-lyso.root + pienu_sim.root data (15/15 direct hits).
  */
 export interface CrystalInfo {
   name: string;
+  volumeId: number;
   centroid: Vector3;
 }
 
 /**
- * Builds an index of calorimeter crystal positions by traversing the geometry
- * and extracting meshes matching the pattern crystal_000 through crystal_310.
- * Computes the world-space bounding-box centroid for each crystal.
+ * Builds an index of calorimeter crystal positions by traversing the
+ * geometry and extracting meshes matching PIONEER's real crystal naming
+ * convention. Real meshes (confirmed against default-lyso.root, built via
+ * jsroot's geom builder) are named `crystal_<paddedIndex>_<volumeId>`, e.g.
+ * "crystal_142_300142" - not the bare "crystal_142" originally assumed.
+ * The trailing `<volumeId>` is the Geant4 physical-volume ID, which is
+ * exactly what PIMCCalo.caloID holds (both come from the same underlying
+ * Geant4 volume numbering - see PIMCX0::GetKey's calo "active" range,
+ * vid < 310000). Crystal wrapping meshes ("crystal_wrapping_000_350000")
+ * don't match this pattern's first segment and are correctly excluded.
  */
 export function buildCrystalIndex(geometryGroup: Group): CrystalInfo[] {
   const crystals: CrystalInfo[] = [];
 
   geometryGroup.traverse((node) => {
-    if (node instanceof Mesh && node.name && /^crystal_\d{3}$/.test(node.name)) {
+    const match = node.name && /^crystal_\d+_(\d+)$/.exec(node.name);
+    if (node instanceof Mesh && match) {
       // Compute world-space bounding box for this crystal mesh
       const box = new Box3().setFromObject(node);
       if (!box.isEmpty()) {
         crystals.push({
           name: node.name,
+          volumeId: Number(match[1]),
           centroid: box.getCenter(new Vector3()),
         });
       }
@@ -60,16 +74,16 @@ export function matchCrystal(
 }
 
 /**
- * Tries to match a caloID directly to a crystal name using the standard
- * naming convention (crystal_000, crystal_001, etc.). Returns null if the
- * ID is out of range or the crystal doesn't exist in the geometry.
+ * Tries to match a caloID directly to a crystal by Geant4 volume ID - see
+ * buildCrystalIndex()'s doc comment for why caloID equals a crystal mesh's
+ * volumeId exactly. Real calo-active volume IDs fall in PIMCX0::GetKey's
+ * [300000, 310000) range; anything outside that can't be a crystal.
  */
 export function matchCrystalByIndex(caloID: number, crystalIndex: CrystalInfo[]): string | null {
-  if (caloID < 0 || caloID > 310) {
+  if (caloID < 300000 || caloID >= 310000) {
     return null;
   }
 
-  const expectedName = `crystal_${String(caloID).padStart(3, '0')}`;
-  const crystal = crystalIndex.find((c) => c.name === expectedName);
+  const crystal = crystalIndex.find((c) => c.volumeId === caloID);
   return crystal?.name ?? null;
 }

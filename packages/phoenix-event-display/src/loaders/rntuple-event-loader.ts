@@ -133,26 +133,40 @@ const CALO_HIT_SIZE = 4;
  * MC-truth upstream detector hit (DTAR + halo monitor, subset of PIONEER's
  * PIMCUpstream class). Unlike tracker/atar which are step-by-step hits,
  * upstream represents individual particles entering the DTAR or halo monitor
- * detectors. Positions are global Cartesian like tracker/atar. The fVID field
- * identifies which detector: 'd' (100) = DTAR, 'h' (104) = halo monitor.
- * fTID is Geant4 track ID for cross-referencing with ATAR hits.
+ * detectors. Positions are global Cartesian like tracker/atar, but jsroot
+ * decodes fPos0/fPos1 as nested ROOT::Math::PositionVector3D objects, not
+ * flat fPos0_x/fPos0_y/fPos0_z fields - confirmed against real
+ * pienu_sim.root data.
+ *
+ * fVID is a raw Geant4 physical-volume ID, not the single-character
+ * PIDetectorType enum ('d'=100/'h'=104) originally assumed - those are
+ * unrelated, used only by reconstruction code for a different hit
+ * classification. The real volume-ID scheme (PIONEER's
+ * main/shared/MonteCarlo/src/PIMCX0.cc, PIMCX0::GetKey) gives DTAR the
+ * fixed ID 99999 (also confirmed by default-lyso.root's geometry node
+ * "DTAR_99999") and the halo monitor's active/sensitive volumes even IDs
+ * in [600000, 600010) (odd IDs in that range are dead material, which
+ * can't register hits and so never appear here - confirmed empirically:
+ * only 99999 and even 600000-600008 values occur in real data, no
+ * unexpected fVID values seen across 698 real events).
  */
 interface PIMCUpstream {
-  fPos0_x: number;
-  fPos0_y: number;
-  fPos0_z: number;
-  fPos1_x: number;
-  fPos1_y: number;
-  fPos1_z: number;
+  fPos0: { fCoordinates: { fX: number; fY: number; fZ: number } };
+  fPos1: { fCoordinates: { fX: number; fY: number; fZ: number } };
   fTime: number;
   fPID: number;
-  fVID: number; // Detector: 100='d' (DTAR), 104='h' (halo), etc.
+  fVID: number;
   fTID?: number; // Track ID for ATAR cross-reference
 }
 
-const DTAR_DETECTOR_ID = 100; // ASCII 'd'
-const HALO_DETECTOR_ID = 104; // ASCII 'h'
+const DTAR_DETECTOR_ID = 99999;
+const HALO_MONITOR_MIN_VID = 600000;
+const HALO_MONITOR_MAX_VID = 600010; // exclusive
 const UPSTREAM_HIT_SIZE = 2;
+
+function isHaloMonitorHit(fVID: number): boolean {
+  return fVID >= HALO_MONITOR_MIN_VID && fVID < HALO_MONITOR_MAX_VID && fVID % 2 === 0;
+}
 
 // Rough PDGID -> color mapping for the particles that actually show up in
 // PIONEER's Michel/pienu samples (matches the color choices used in the
@@ -522,7 +536,7 @@ export class RntupleEventLoader extends EventDataLoader {
     // Render upstream detectors (DTAR + halo monitor) - split by detector ID
     if (upstreamHits.length > 0) {
       const dtarHits = upstreamHits.filter((h) => h.fVID === DTAR_DETECTOR_ID);
-      const haloHits = upstreamHits.filter((h) => h.fVID === HALO_DETECTOR_ID);
+      const haloHits = upstreamHits.filter((h) => isHaloMonitorHit(h.fVID));
 
       // Dedicated accent colors for each upstream detector (not pdgid-based)
       const dtarColor = new Color(0xffff00); // Yellow for DTAR
@@ -533,12 +547,12 @@ export class RntupleEventLoader extends EventDataLoader {
         const dtarHitsFormatted = dtarHits.map((h) => ({
           pdgid: h.fPID,
           time: h.fTime,
-          x0: h.fPos0_x,
-          y0: h.fPos0_y,
-          z0: h.fPos0_z,
-          x1: h.fPos1_x,
-          y1: h.fPos1_y,
-          z1: h.fPos1_z,
+          x0: h.fPos0.fCoordinates.fX,
+          y0: h.fPos0.fCoordinates.fY,
+          z0: h.fPos0.fCoordinates.fZ,
+          x1: h.fPos1.fCoordinates.fX,
+          y1: h.fPos1.fCoordinates.fY,
+          z1: h.fPos1.fCoordinates.fZ,
         }));
         addCollection('RNTupleDtar', dtarHitsFormatted, UPSTREAM_HIT_SIZE, dtarColor);
         for (const hit of dtarHitsFormatted) {
@@ -552,12 +566,12 @@ export class RntupleEventLoader extends EventDataLoader {
         const haloHitsFormatted = haloHits.map((h) => ({
           pdgid: h.fPID,
           time: h.fTime,
-          x0: h.fPos0_x,
-          y0: h.fPos0_y,
-          z0: h.fPos0_z,
-          x1: h.fPos1_x,
-          y1: h.fPos1_y,
-          z1: h.fPos1_z,
+          x0: h.fPos0.fCoordinates.fX,
+          y0: h.fPos0.fCoordinates.fY,
+          z0: h.fPos0.fCoordinates.fZ,
+          x1: h.fPos1.fCoordinates.fX,
+          y1: h.fPos1.fCoordinates.fY,
+          z1: h.fPos1.fCoordinates.fZ,
         }));
         addCollection('RNTupleHaloMon', haloHitsFormatted, UPSTREAM_HIT_SIZE, haloColor);
         for (const hit of haloHitsFormatted) {
@@ -577,7 +591,7 @@ export class RntupleEventLoader extends EventDataLoader {
     // rather than baked into the 3D scene, since it's fundamentally a set
     // operation over track IDs, not a rendering decision.
     const haloTrackIds = new Set(
-      upstreamHits.filter((h) => h.fVID === HALO_DETECTOR_ID && h.fTID !== undefined).map((h) => h.fTID!),
+      upstreamHits.filter((h) => isHaloMonitorHit(h.fVID) && h.fTID !== undefined).map((h) => h.fTID!),
     );
     const atarTrackIds = new Set(atarHits.map((h) => h.trackID));
     const haloOnlyTrackIds = new Set([...haloTrackIds].filter((id) => !atarTrackIds.has(id)));

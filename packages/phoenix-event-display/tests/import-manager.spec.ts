@@ -62,4 +62,31 @@ describe('ImportManager.loadGeometryFromRoot', () => {
       'No TGeoManager object named "DoesNotExist" found in ROOT file',
     );
   });
+
+  it('finds the ATAR container by name prefix, matching real geometry\'s volume-ID-suffixed naming', async () => {
+    // Real default-lyso.root names this node "atar_container_box_666"
+    // (the trailing number is a Geant4 volume ID, same suffixing
+    // convention jsroot's builder gives calorimeter crystal meshes) -
+    // not the bare "atar_container_box" this used to require exactly.
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const atarContainer = new Object3D();
+      atarContainer.name = 'atar_container_box_666';
+      root.add(atarContainer);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let detailed: Object3D | undefined;
+    let proxy: Object3D | undefined;
+    group.traverse((node) => {
+      if (node.name === 'AtarDetailed') detailed = node;
+      if (node.name === 'AtarProxy') proxy = node;
+    });
+
+    expect(detailed).toBeDefined();
+    expect(proxy).toBeDefined();
+  });
 });
