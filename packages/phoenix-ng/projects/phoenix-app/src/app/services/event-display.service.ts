@@ -221,7 +221,7 @@ export class EventDisplayService {
   }
 
   setGeometryVisibility(name: string, visible: boolean): void {
-    this.getEventDisplay().sceneManager.setGeometryVisibility(name, visible);
+    this.getEventDisplay().setGeometryVisibility(name, visible);
   }
 
   focusOnCollection(name: string): void {

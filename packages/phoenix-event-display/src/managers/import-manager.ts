@@ -10,6 +10,7 @@ import {
   Float32BufferAttribute,
   Color,
   DoubleSide,
+  Box3,
 } from 'three';
 // Same reasoning as loaders/jsroot-event-loader.ts: import from jsroot's
 // dedicated subpaths (not the 'jsroot' barrel, which pulls in a jsdom
@@ -19,6 +20,8 @@ import {
 import { openFile } from 'jsroot/io';
 // @ts-ignore - see comment above
 import { build as buildRootGeometry } from 'jsroot/geom';
+import { buildAtarProxy } from '../loaders/objects/lod-proxy';
+import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
 
 /**
  * Structural shape of the Object3D tree jsroot's `build()` returns -
@@ -150,7 +153,36 @@ export class ImportManager {
     // for why - so rebuild it using our own three.js classes before
     // handing it back.
     const group = new Group();
-    group.add(this.cloneIntoOwnThree(jsrootObject3d));
+    const cloned = this.cloneIntoOwnThree(jsrootObject3d);
+    group.add(cloned);
+
+    // Wrap ATAR geometry for LOD rendering: find the detailed ATAR container,
+    // rename it to 'AtarDetailed', compute its bounding box, and create a
+    // sibling 'AtarProxy' for use at large camera distances.
+    const atarDetailed = this.findObjectByName(cloned, 'atar_container_box');
+    if (atarDetailed) {
+      const atarDetailedParent = atarDetailed.parent;
+      atarDetailed.name = 'AtarDetailed';
+
+      // Compute bounding box for the detailed geometry
+      const box = new Box3();
+      expandBoxExcludingFlagged(box, atarDetailed);
+
+      // Create proxy sibling
+      const atarProxy = buildAtarProxy(box);
+
+      // Add proxy as a sibling to the detailed geometry (if there's a parent,
+      // add to parent; otherwise add to the group)
+      if (atarDetailedParent) {
+        atarDetailedParent.add(atarProxy);
+      } else {
+        cloned.add(atarProxy);
+      }
+
+      // Cache the bounding box and center on the EventDisplay for LOD updates
+      atarProxy.userData['atarBox'] = box;
+    }
+
     return group;
   }
 
@@ -219,6 +251,19 @@ export class ImportManager {
     }
 
     return result;
+  }
+
+  private findObjectByName(node: Object3D, name: string): Object3D | undefined {
+    if (node.name === name) {
+      return node;
+    }
+    for (const child of node.children) {
+      const found = this.findObjectByName(child, name);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
   }
 
   private buildElement(element: GeometryElement): Mesh | null {

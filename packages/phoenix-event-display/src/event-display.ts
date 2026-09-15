@@ -1,4 +1,4 @@
-import { Group, Object3D } from 'three';
+import { Group, Object3D, Vector3, Box3 } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -9,6 +9,7 @@ import { LoadingManager } from './managers/loading-manager';
 import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
 import { EventDataLoader } from './loaders/event-data-loader';
+import { expandBoxExcludingFlagged } from './helpers/bounding-box';
 
 export type EventDataFormat = 'json' | 'root';
 
@@ -37,6 +38,15 @@ export class EventDisplay {
   private animationHandle?: number;
   private atarRenderMode: 'raw' | 'track' = 'raw';
 
+  // LOD state for ATAR multi-scale zoom
+  private atarBox?: Box3;
+  private atarCenter?: Vector3;
+  private atarRadius?: number;
+  private atarLodManualOverride = false;
+  private animationFrameCount = 0;
+  private readonly LOD_THROTTLE_FRAMES = 10;
+  private readonly LOD_DISTANCE_THRESHOLD_MULTIPLIER = 6;
+
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
   }
@@ -63,6 +73,13 @@ export class EventDisplay {
   private animate = (): void => {
     this.animationHandle = requestAnimationFrame(this.animate);
     this.controlsManager.update();
+
+    // Update ATAR LOD throttled to every ~10 frames
+    if (this.animationFrameCount % this.LOD_THROTTLE_FRAMES === 0) {
+      this.updateAtarLod();
+    }
+    this.animationFrameCount++;
+
     this.rendererManager.render(this.sceneManager.getScene(), this.controlsManager.getCamera());
   };
 
@@ -128,8 +145,17 @@ export class EventDisplay {
     // Callers that do want to layer geometry on top pass replace: false.
     if (options?.replace ?? true) {
       this.sceneManager.clearGeometry();
+      // Clear ATAR LOD state when geometry changes
+      this.atarBox = undefined;
+      this.atarCenter = undefined;
+      this.atarRadius = undefined;
+      this.atarLodManualOverride = false;
     }
     this.sceneManager.addGeometry(group, name);
+
+    // Cache ATAR bounding box for LOD updates
+    this.cacheAtarBoundingBox();
+
     // Refit the camera to the new geometry's bounding box - without this,
     // a differently-sized detector could load off-screen from wherever the
     // camera was previously pointed.
@@ -203,5 +229,68 @@ export class EventDisplay {
 
   getAtarRenderMode(): 'raw' | 'track' {
     return this.atarRenderMode;
+  }
+
+  /** Caches the ATAR geometry's bounding box for use by LOD distance checks. */
+  private cacheAtarBoundingBox(): void {
+    const atarDetailed = this.sceneManager.findObjectByName('AtarDetailed');
+    if (!atarDetailed) {
+      return;
+    }
+
+    const box = new Box3();
+    expandBoxExcludingFlagged(box, atarDetailed);
+    if (box.isEmpty()) {
+      return;
+    }
+
+    this.atarBox = box;
+    this.atarCenter = box.getCenter(new Vector3());
+    const size = box.getSize(new Vector3());
+    this.atarRadius = Math.max(size.x, size.y, size.z) / 2;
+  }
+
+  /** Updates ATAR LOD visibility based on camera distance, respecting manual overrides. */
+  private updateAtarLod(): void {
+    if (!this.atarCenter || this.atarRadius === undefined) {
+      return;
+    }
+
+    // If user has manually toggled one of the LOD layers, don't auto-update
+    if (this.atarLodManualOverride) {
+      return;
+    }
+
+    const camera = this.controlsManager.getCamera();
+    const distance = camera.position.distanceTo(this.atarCenter);
+    const threshold = this.atarRadius * this.LOD_DISTANCE_THRESHOLD_MULTIPLIER;
+
+    const atarDetailed = this.sceneManager.findObjectByName('AtarDetailed');
+    const atarProxy = this.sceneManager.findObjectByName('AtarProxy');
+
+    if (!atarDetailed || !atarProxy) {
+      return;
+    }
+
+    // Close: show detailed, hide proxy
+    if (distance < threshold) {
+      atarDetailed.visible = true;
+      atarProxy.visible = false;
+    } else {
+      // Far: show proxy, hide detailed
+      atarDetailed.visible = false;
+      atarProxy.visible = true;
+    }
+  }
+
+  /**
+   * Called when the user manually toggles geometry visibility, marks the
+   * ATAR LOD as manually overridden so updateAtarLod() won't fight the user's choice.
+   */
+  setGeometryVisibility(name: string, visible: boolean): void {
+    if (name === 'AtarDetailed' || name === 'AtarProxy') {
+      this.atarLodManualOverride = true;
+    }
+    this.sceneManager.setGeometryVisibility(name, visible);
   }
 }

@@ -168,7 +168,12 @@ export class App implements AfterViewInit, OnDestroy {
         : await this.loadRootGeometryFile(file);
 
     this.selectedGeometryFile.set(file.path);
-    this.geometries.set([{ name: label, visible: true }]);
+    // Add detector geometry and ATAR LOD layers (detailed by default, proxy hidden)
+    this.geometries.set([
+      { name: label, visible: true },
+      { name: 'AtarDetailed', visible: true },
+      { name: 'AtarProxy', visible: false },
+    ]);
   }
 
   private async loadProceduralGeometry(): Promise<string> {
