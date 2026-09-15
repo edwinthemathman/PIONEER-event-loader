@@ -2,7 +2,7 @@ import { Object3D } from 'three';
 
 /** Info to show when hovering a 3D object - see resolveHoverInfo(). */
 export interface HoverInfo {
-  label: string;
+  label: string; // Detector subsystem where the particle came from (Tracker, ATAR, Calo, DTAR, Halo Monitor)
   pdgid?: number;
   time?: number;
 }
@@ -16,17 +16,19 @@ const COLLECTION_LABELS: Record<string, string> = {
   RNTupleTracker: 'Tracker',
   RNTupleAtar: 'ATAR',
   RNTupleCalo: 'Calo',
+  RNTupleDtar: 'DTAR',
+  RNTupleHaloMon: 'Halo Monitor',
 };
 
 /**
  * Resolves what to show for a hovered/selected 3D object. Event-data
  * hit/track meshes carry `pdgid`/`time` in userData (set by
  * RntupleEventLoader) with their immediate parent set to the named
- * collection Group they came from, so the subsystem label is derived from
- * that parent name rather than needing a redundant per-mesh tag - this also
- * means any future collection following the same naming convention is
- * automatically covered here, falling back to the raw group name for one
- * not yet in COLLECTION_LABELS.
+ * collection Group they came from (Tracker, ATAR, Calo, DTAR, Halo Monitor).
+ * The detector label is derived from that parent name rather than needing a
+ * redundant per-mesh tag - this also means any future collection following
+ * the same naming convention is automatically covered here, falling back to
+ * the raw group name for one not yet in COLLECTION_LABELS.
  *
  * Falls back to the object's own `name` for anything else (e.g. a geometry
  * mesh, which carries its ROOT TGeoManager volume name - see
