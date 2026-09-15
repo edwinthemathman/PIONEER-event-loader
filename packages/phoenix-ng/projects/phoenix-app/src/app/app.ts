@@ -13,6 +13,20 @@ import { EventDisplayService } from './services/event-display.service';
 /** Synthetic path used to select the procedural generic-detector geometry from the same dropdown as the real ROOT files. */
 const PROCEDURAL_GEOMETRY_PATH = '__procedural__';
 
+/**
+ * Geometry that matches the bundled RNTuple simulation files. Confirmed by
+ * reading each simulation file's embedded PIGeoHeader: michel_sim.root,
+ * pienu_sim.root, pidif_sim.root, and mudif_sim.root all carry the same
+ * fGDMLSHA1/fGDMLPath ("baseline_geometry.gdml") - one shared geometry for
+ * all of them, not a per-file pairing - and this is the one PIONEER
+ * Default LYSO geometry file whose crystal/DTAR volume IDs were verified
+ * (see crystal-matcher.ts, PIMCUpstream's doc comment) to actually match
+ * those files' real calo/upstream hit data. Simulation ROOT files carry no
+ * TGeoManager of their own, so the app can't infer this from the file
+ * being loaded - it has to know the pairing up front.
+ */
+const SIMULATION_GEOMETRY_PATH = 'assets/geometry/pioneer/default-lyso.root';
+
 /** Human-readable names for the PDGIDs that actually show up in PIONEER's Michel/pienu tracker hits (matches RntupleEventLoader's PDGID_COLORS keys). */
 const PDGID_LABELS: Record<number, string> = {
   11: 'e⁻',
@@ -198,8 +212,28 @@ export class App implements AfterViewInit, OnDestroy {
 
   /** Loads one of the known simulation files (see assets/config/root-simulations.json) the same way a raw file-input load would. */
   async onSimulationFileSelected(file: SimulationFileOption): Promise<void> {
+    await this.ensureSimulationGeometryLoaded();
     await this.eventDisplayService.loadRootFile(file.path);
     await this.syncAfterEventLoad();
+  }
+
+  /**
+   * Loads the detector geometry that matches the bundled simulation files
+   * (see SIMULATION_GEOMETRY_PATH) if it isn't already the one selected -
+   * simulation files carry no geometry of their own, so without this the
+   * event would render against whatever geometry happened to be selected
+   * before (e.g. the default "PIONEER Base" geometry, or a mismatched
+   * variant), which can misplace calorimeter crystal highlighting and
+   * DTAR/halo-monitor rendering rather than simply showing nothing.
+   */
+  private async ensureSimulationGeometryLoaded(): Promise<void> {
+    if (this.selectedGeometryFile() === SIMULATION_GEOMETRY_PATH) {
+      return;
+    }
+    const geometryFile = this.geometryFiles().find((file) => file.path === SIMULATION_GEOMETRY_PATH);
+    if (geometryFile) {
+      await this.selectGeometryFile(geometryFile);
+    }
   }
 
   /** Switches to a different event within the currently loaded RNTuple file (from the toolbar's event dropdown or prev/next buttons). */
