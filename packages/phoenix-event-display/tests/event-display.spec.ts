@@ -17,6 +17,7 @@ jest.mock('jsroot/geom', () => ({
   }),
 }));
 
+import { Group, Mesh, BoxGeometry, MeshBasicMaterial } from 'three';
 import { EventDisplay } from '../src/event-display';
 import { PhoenixLoader } from '../src/loaders/phoenix-loader';
 
@@ -118,14 +119,20 @@ describe('EventDisplay', () => {
     expect(eventDataGroup.children).toHaveLength(0);
   });
 
-  it('setGeometryVisibility() marks ATAR LOD as manually overridden', () => {
+  it('setGeometryVisibility() actually hides a nested object like AtarDetailed, not just direct children of the geometry group', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    // This just verifies the API exists and doesn't throw
-    eventDisplay.setGeometryVisibility('SomeGeometry', true);
+    await eventDisplay.loadGeometryFromRoot('fake.root', 'PIONEER');
+
+    // The mocked jsroot/geom build() (top of this file) returns an Object3D
+    // with one nested child - rename it the way real ATAR geometry would be
+    // found and renamed by ImportManager, to exercise the nested-lookup path.
+    const geometryGroup = eventDisplay.getScene().children.find((child) => child.name === 'Geometries')!;
+    const nested = geometryGroup.children[0].children[0].children[0];
+    nested.name = 'AtarDetailed';
+
     eventDisplay.setGeometryVisibility('AtarDetailed', false);
-    eventDisplay.setGeometryVisibility('AtarProxy', true);
-    // If we got here without errors, the API is wired correctly
-    expect(true).toBe(true);
+
+    expect(nested.visible).toBe(false);
   });
 
   it('getHaloTrackIds() reads the current event group\'s haloTrackIds userData', async () => {
@@ -147,5 +154,30 @@ describe('EventDisplay', () => {
   it('getHaloTrackIds() returns an empty set when no event is loaded', () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     expect(eventDisplay.getHaloTrackIds()).toEqual(new Set());
+  });
+
+  it('focusOnCollection() floors the camera distance to a fraction of the whole scene, not just the target\'s own tiny size', () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    // A 100-unit-radius detector, e.g. real ROOT geometry at normal scale.
+    eventDisplay.loadGeometry(
+      { name: 'Detector', elements: [{ type: 'cylinder', name: 'Barrel', radiusTop: 100, radiusBottom: 100, height: 200 }] },
+      'Detector',
+    );
+
+    // A sub-mm-scale object sitting at the origin, like one event's sparse
+    // ATAR hit data - fitting to this alone (radius ~0.001) would put the
+    // camera well inside the 100-unit detector.
+    const tinyHit = new Mesh(new BoxGeometry(0.001, 0.001, 0.001), new MeshBasicMaterial());
+    tinyHit.name = 'RNTupleAtar';
+    const eventGroup = new Group();
+    eventGroup.add(tinyHit);
+    eventDisplay.sceneManager.addEventDataGroup(eventGroup);
+
+    eventDisplay.focusOnCollection('RNTupleAtar');
+
+    // The floor is FOCUS_MIN_DISTANCE_FRACTION (0.25) of the whole scene's
+    // own ~200-unit span, i.e. at least ~50 units away - nowhere near the
+    // ~0.0018 distance fitting to the tiny object alone would produce.
+    expect(eventDisplay.controlsManager.getCamera().position.length()).toBeGreaterThan(10);
   });
 });

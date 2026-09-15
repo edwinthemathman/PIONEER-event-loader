@@ -64,8 +64,16 @@ export class ControlsManager {
    * tracker/atar/geometry scale — is excluded from this box, so a single
    * far-flung outlier hit doesn't blow up the framing and fly the camera
    * out until everything else shrinks to invisibility.
+   *
+   * `minDistance` guards the opposite scale problem: fitting to something
+   * much *smaller* than its surroundings (e.g. one event's sparse ATAR hit
+   * data, sub-mm across, sitting inside a detector spanning tens of units)
+   * would otherwise put the camera inside or immediately against unrelated
+   * nearby geometry, filling the view with a single clipped-through face
+   * instead of the intended close-up. Callers focusing on a small sub-part
+   * should pass a floor derived from the whole scene's scale.
    */
-  fitToObject(object: Object3D, paddingFactor = 1.8): void {
+  fitToObject(object: Object3D, paddingFactor = 1.8, minDistance = 0): void {
     const box = new Box3();
     expandBoxExcludingFlagged(box, object);
     if (box.isEmpty()) {
@@ -75,7 +83,7 @@ export class ControlsManager {
     const size = box.getSize(new Vector3());
     const center = box.getCenter(new Vector3());
     const radius = Math.max(size.x, size.y, size.z) || 1;
-    const distance = radius * paddingFactor;
+    const distance = Math.max(radius * paddingFactor, minDistance);
 
     this.camera.near = Math.max(distance / 1000, 0.01);
     this.camera.far = distance * 100;

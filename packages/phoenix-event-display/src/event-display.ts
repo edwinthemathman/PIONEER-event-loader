@@ -47,6 +47,9 @@ export class EventDisplay {
   private animationFrameCount = 0;
   private readonly LOD_THROTTLE_FRAMES = 10;
   private readonly LOD_DISTANCE_THRESHOLD_MULTIPLIER = 6;
+  // Floor for focusOnCollection()'s camera distance, as a fraction of the
+  // whole scene's own scale - see that method's doc comment.
+  private readonly FOCUS_MIN_DISTANCE_FRACTION = 0.25;
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -227,11 +230,25 @@ export class EventDisplay {
    * existing bounding-box and exclusion logic, so outliers like calo showers
    * are still skipped.
    */
+  /**
+   * Focuses the camera on a named collection (e.g. one event's sparse
+   * 'RNTupleAtar' hit data, which can be sub-mm across next to a detector
+   * spanning tens of units). Floors the fit distance to a fraction of the
+   * whole scene's own scale - see ControlsManager.fitToObject()'s
+   * `minDistance` doc comment for why: without it, focusing on something
+   * this much smaller than its surroundings puts the camera inside nearby
+   * unrelated geometry (e.g. the tracker support structure) instead of
+   * showing a sensible close-up.
+   */
   focusOnCollection(name: string): void {
     const object = this.sceneManager.findObjectByName(name);
-    if (object) {
-      this.controlsManager.fitToObject(object);
+    if (!object) {
+      return;
     }
+    const sceneBox = new Box3();
+    expandBoxExcludingFlagged(sceneBox, this.sceneManager.getScene());
+    const sceneRadius = sceneBox.isEmpty() ? 0 : Math.max(...sceneBox.getSize(new Vector3()).toArray());
+    this.controlsManager.fitToObject(object, 1.8, sceneRadius * this.FOCUS_MIN_DISTANCE_FRACTION);
   }
 
   /** Sets the ATAR rendering mode to either raw hit segments or inferred tracks. */

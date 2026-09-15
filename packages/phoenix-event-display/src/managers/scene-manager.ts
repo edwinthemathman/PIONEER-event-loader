@@ -53,10 +53,21 @@ export class SceneManager {
     }
   }
 
+  /**
+   * Finds by name anywhere under the geometry group, not just among direct
+   * children - real ROOT geometry nests named sub-parts (e.g. "AtarDetailed"
+   * lives several levels inside the top-level detector group), so a
+   * direct-children-only search would silently no-op for those.
+   */
   setGeometryVisibility(name: string, visible: boolean): void {
-    const object = this.geometries.children.find((child) => child.name === name);
-    if (object) {
-      object.visible = visible;
+    let target: Object3D | undefined;
+    this.geometries.traverse((node) => {
+      if (!target && node.name === name) {
+        target = node;
+      }
+    });
+    if (target) {
+      target.visible = visible;
     }
   }
 
