@@ -133,6 +133,52 @@ opens the file, confirms it's an RNTuple via `isRNTupleFile()`, and throws a
 clear error for anything else (there is no other/legacy event data format
 in this app).
 
+## How the simulation files are generated
+
+The `*_sim.root` files come from PIONEER's `pioneer-workspace` run scripts
+(one `<name>.sh` / `<name>.mac` / `<name>.py` triple per sample, plus a shared
+`config.mac` and `baseline.py`). Each run is three steps:
+
+1. `geometry-build baseline_geometry.json` — writes the GDML geometry
+   (config, SHA1, and the ATAR bounding box are embedded as trailing comments).
+2. `G4Pioneer <name>.mac` — Geant4 (`QGSP_BERT_EM4`), producing `<name>_sim.root`.
+3. `gaudirun.py <name>.py` — detector response and reconstruction, producing
+   `<name>_rec.root` (reco RNTuple) and `<name>_hst*.root` (histograms for truth,
+   "realistic", and truth-guided ATAR reco).
+
+This app reads only step 2's raw Geant4 truth. The four bundled samples differ
+by a single macro line: Michel is the default run with no decay forcing, Pienu
+adds `/decay/pienu_incl`, Pidif `/decay/pilifetimecap 100 ps`, and Mudif
+`/decay/mulifetimecap 50 ps`.
+
+Things worth knowing when interpreting what's on screen:
+
+- **Hits only.** `config.mac` saves Init/Decay/Atar/Tracker/Calo/Sipm/Upstream
+  (the fields the loader reads); full trajectories (`SaveTrack`, ghost, and
+  splitoff output) are off.
+- **Beam.** Gaussian, starting at z = −500 mm with 6 mm x/y waist sigmas and
+  slope sigmas 0.17/0.07. Momentum defaults live in the C++ source, not the
+  macro.
+- **Events are unmixed.** Pileup is added downstream (`mix.py`, stream rate
+  419580), and the DAQ readout window is −300 to +1684 ns relative to the
+  trigger. Raw sim hit times can run far past that (several µs), so the time
+  scrubber shows more than a real readout would record.
+- **ATAR extent.** The generated GDML reports the ATAR box as
+  [−10.6, −10.6, −0.1315] to [10.6, 10.6, 6.7555] mm (center z ≈ 3.31 mm); the
+  histogrammer's fiducial cut is the smaller ±8 mm × 1.31–5.34 mm region.
+- **Units.** `baseline_geometry.json` detector parameters are in cm, but the
+  `mother` world volume is in mm. `geometry-build` also retunes the calorimeter
+  `alpha` (40 in the JSON, ≈41.34 in the generated GDML).
+- **Radioactivity** is a separate one-decay-per-event Lu-176 stream (tagged
+  LYSO crystals, forced 1 ps lifetime) mixed in at 20 MHz — roughly 40 decays
+  per readout window — by `ml.py`. None of it is present in the `*_sim.root`
+  files shown here.
+
+Observation, not a fix: the workspace's `all.py` appears out of sync with
+`baseline.py` (it calls `schedule_full_baseline(cfg)` without the required
+`classes` argument and indexes an output named `"Histogrammer"` that no longer
+exists), so `all.sh` would likely fail as written.
+
 ## ROOT data pipeline
 
 Both kinds of `.root` files this app reads — detector geometry and
