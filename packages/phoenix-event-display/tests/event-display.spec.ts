@@ -17,8 +17,9 @@ jest.mock('jsroot/geom', () => ({
   }),
 }));
 
-import { Group, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, MeshLambertMaterial, Object3D } from 'three';
+import { Group, Line, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, MeshLambertMaterial, Object3D, Vector3 } from 'three';
 import { EventDisplay } from '../src/event-display';
+import { EXCLUDE_FROM_CAMERA_FIT } from '../src/helpers/bounding-box';
 import { EventDataLoader } from '../src/loaders/event-data-loader';
 import { ColorManager } from '../src/managers/color-manager';
 
@@ -125,6 +126,40 @@ describe('EventDisplay', () => {
     eventDisplay.setGeometryVisibility('AtarDetailed', false);
 
     expect(nested.visible).toBe(false);
+  });
+
+  it('ATAR center line is one beam-axis segment, toggles via setGeometryVisibility(), and rebuilds visible without leaving a duplicate', () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    // The mocked ROOT geometry has no real AtarDetailed to measure, so seed
+    // the cached ATAR center/radius directly and call the private builder.
+    const internals = eventDisplay as unknown as { atarCenter: Vector3; atarRadius: number; addAtarCenterLine(): void };
+    internals.atarCenter = new Vector3(1, 2, 3.3);
+    internals.atarRadius = 10.6;
+    internals.addAtarCenterLine();
+
+    const line = eventDisplay.sceneManager.findObjectByName('AtarCenterLine') as Line;
+    const position = line.geometry.getAttribute('position');
+    expect(position.count).toBe(2);
+    expect([position.getX(0), position.getY(0)]).toEqual([1, 2]);
+    expect([position.getX(1), position.getY(1)]).toEqual([1, 2]);
+    expect(position.getZ(1)).toBeGreaterThan(position.getZ(0));
+    expect(line.userData[EXCLUDE_FROM_CAMERA_FIT]).toBe(true);
+
+    eventDisplay.setGeometryVisibility('AtarCenterLine', false);
+    expect(line.visible).toBe(false);
+
+    // A geometry reload rebuilds the line; the app's checkboxes reset to
+    // checked at the same moment, so the line must come back visible.
+    internals.addAtarCenterLine();
+    const rebuilt = eventDisplay.sceneManager.findObjectByName('AtarCenterLine')!;
+    expect(rebuilt).not.toBe(line);
+    expect(rebuilt.visible).toBe(true);
+    expect(line.parent).toBeNull();
+    let count = 0;
+    eventDisplay.sceneManager.getGeometryGroup().traverse((node) => {
+      if (node.name === 'AtarCenterLine') count++;
+    });
+    expect(count).toBe(1);
   });
 
   it('getHaloTrackIds() reads the current event group\'s haloTrackIds userData', async () => {

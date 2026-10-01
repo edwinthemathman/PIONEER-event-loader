@@ -192,16 +192,25 @@ export class App implements AfterViewInit, OnDestroy {
 
   onFocusPart(part: string): void {
     this.focusedPart.set(part);
-    this.eventDisplayService.focusOnPart(part, DETECTOR_GEOMETRY_GROUP_NAMES);
-    // focusOnPart adjusts camera speed based on object size; sync the slider
-    this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
     if (part !== 'Atar') {
       // Leaving ATAR focus without resetting these would leave geometry
       // silently exploded/dimmed with no visible control left to undo it,
       // since the ATAR toolbar section that controls them is hidden
-      // whenever a different part (or nothing) is focused.
+      // whenever a different part (or nothing) is focused. Must run BEFORE
+      // focusOnPart(): resetting the per-layer highlight restores every
+      // AtarLayer's opacity to full, which would otherwise undo the dimming
+      // focusOnPart() just applied to the ATAR as an unfocused part.
       this.resetAtarLayerView();
     }
+    this.eventDisplayService.focusOnPart(part, DETECTOR_GEOMETRY_GROUP_NAMES);
+    const highlightedLayer = this.atarHighlightedLayer();
+    if (part === 'Atar' && highlightedLayer !== null) {
+      // focusOnPart() restores AtarDetailed (and so every layer in it) to
+      // full opacity; re-apply the per-layer highlight it just overwrote.
+      this.eventDisplayService.setAtarHighlightedLayer(highlightedLayer);
+    }
+    // focusOnPart adjusts camera speed based on object size; sync the slider
+    this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
   }
 
   /** Restores ATAR's exploded-view and per-layer-highlight state to their defaults, both locally and in the 3D view. */
@@ -271,6 +280,12 @@ export class App implements AfterViewInit, OnDestroy {
       { name: label, visible: true },
       ...DETECTOR_GEOMETRY_GROUP_NAMES.map((name) => ({ name, visible: !defaultHidden.has(name) })),
     ]);
+    // Replacing the geometry discards the old scene objects (and with them
+    // any exploded/dimmed state), so mirror that in the UI signals - and
+    // restore any event hits a layer highlight had dimmed - instead of
+    // leaving controls claiming a focus/explode/highlight that no longer exists.
+    this.focusedPart.set(null);
+    this.resetAtarLayerView();
     // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager
     // once loaded), not per-event, so these only need refreshing per file load.
     this.atarLayerCount.set(this.eventDisplayService.getAtarLayerCount());
@@ -350,6 +365,13 @@ export class App implements AfterViewInit, OnDestroy {
     const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
     this.eventTimeSeries.set(series);
     this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
+
+    // A freshly built event's hits start at full opacity, so a layer
+    // highlight chosen for the previous event must be re-applied to them.
+    const highlightedLayer = this.atarHighlightedLayer();
+    if (highlightedLayer !== null) {
+      this.eventDisplayService.setAtarHighlightedLayer(highlightedLayer);
+    }
 
     await this.refreshInspector();
   }

@@ -480,10 +480,11 @@ export class EventDisplay {
       return;
     }
 
-    // Rebuilt every time the ATAR center is recomputed (e.g. a new
-    // geometry file loads), so carry over whatever visibility a user had
-    // already toggled instead of resetting to visible each time.
-    const wasVisible = this.atarCenterLine?.visible ?? true;
+    // Rebuilt every time the ATAR center is recomputed (e.g. a new geometry
+    // file loads). Always starts visible, matching the app's geometry
+    // checkboxes, which reset to their defaults on every geometry load -
+    // carrying a previous hidden state over would leave the checkbox
+    // ticked while the line stays hidden.
     this.atarCenterLine?.parent?.remove(this.atarCenterLine);
 
     const halfLength = Math.min(
@@ -506,7 +507,6 @@ export class EventDisplay {
 
     const line = new Line(geometry, material);
     line.computeLineDistances();
-    line.visible = wasVisible;
     // Reference overlay, not real detector geometry - exclude it from
     // camera-framing bounding-box math (see fitToObject()) so its fixed
     // length can't push the auto-fit camera out further than the actual
