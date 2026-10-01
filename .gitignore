@@ -14,3 +14,17 @@ HANDOFF.md
 # above): ~14MB each, and not needed by anyone who doesn't already have the
 # source files locally.
 packages/phoenix-ng/projects/phoenix-app/public/assets/files/root/simulations/
+
+# Local PIONEER simulation toolchain: a Geant4 build tree (multi-GB, with
+# 100+ MB data tarballs GitHub rejects), its run outputs, and checkouts of
+# the PIONEER framework repo. Once accidentally committed, which made every
+# push fail.
+geant4-build/
+g4run/
+docker-build/
+simulation output/
+/main/
+pioneer-framework/main/
+pioneer-framework/pioneer-workspace/*.root
+pioneer-framework/pioneer-workspace/*.gdml
+__pycache__/
