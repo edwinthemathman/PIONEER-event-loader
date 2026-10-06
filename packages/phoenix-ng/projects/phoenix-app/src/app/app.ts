@@ -8,6 +8,7 @@ import {
   SimulationFileOption,
   SpeciesCount,
   CaloSummary,
+  FollowedParticle,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
@@ -66,7 +67,21 @@ interface HoveredParticle {
   label: string;
   particleLabel?: string;
   time?: number;
-  edep?: number;
+  edep?: string;
+  trackID?: number;
+  origin?: string;
+  process?: string;
+}
+
+/** Energy with units that suit its size - tracker steps deposit keV, calorimeter crystals tens of MeV. */
+export function formatEnergy(mev: number): string {
+  if (mev >= 1) {
+    return `${mev.toPrecision(3)} MeV`;
+  }
+  if (mev >= 1e-3) {
+    return `${(mev * 1e3).toPrecision(3)} keV`;
+  }
+  return `${(mev * 1e6).toPrecision(3)} eV`;
 }
 
 function summarizeCalo(crystals: CrystalEnergy[]): CaloSummary | null {
@@ -148,6 +163,7 @@ export class App implements AfterViewInit, OnDestroy {
   /** Lit-crystal energy range for the toolbar's calorimeter legend - null when the event has no calo showers. */
   protected readonly caloSummary = signal<CaloSummary | null>(null);
   protected readonly bloomEnabled = signal(true);
+  protected readonly followedParticle = signal<FollowedParticle | null>(null);
   protected readonly atarExploded = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
   protected readonly atarLayerCount = signal(0);
@@ -176,10 +192,23 @@ export class App implements AfterViewInit, OnDestroy {
         label: info.label,
         particleLabel: info.pdgid !== undefined ? (PDGID_LABELS[info.pdgid] ?? String(info.pdgid)) : undefined,
         time: info.time,
-        edep: info.edep,
+        edep: info.edep === undefined ? undefined : formatEnergy(info.edep),
+        trackID: info.trackID,
+        origin: info.origin,
+        process: info.process,
       });
       this.hoverPosition.set({ x: clientX, y: clientY });
     });
+    // Shift+click follows a particle; a plain click is the freecam's
+    // look-around toggle, so it's left alone.
+    this.eventDisplayService.onSelect(({ object, instanceId, shiftKey }) => {
+      if (!shiftKey) {
+        return;
+      }
+      const trackID = object ? resolveHoverInfo(object, instanceId)?.trackID : undefined;
+      this.followTrack(trackID ?? null);
+    });
+    window.addEventListener('keydown', this.onKeyDown);
 
     const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
     this.geometryFiles.set(rootFiles);
@@ -201,6 +230,28 @@ export class App implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.stopPlayback();
+    window.removeEventListener('keydown', this.onKeyDown);
+  }
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && this.followedParticle()) {
+      this.followTrack(null);
+    }
+  };
+
+  /** Follows one particle (by Geant4 trackID) across all detectors, or stops following with null. */
+  followTrack(trackID: number | null): void {
+    this.eventDisplayService.setFollowedTrack(trackID);
+    if (trackID === null) {
+      this.followedParticle.set(null);
+      return;
+    }
+    const particle = this.eventDisplayService.getParticle(trackID);
+    this.followedParticle.set({
+      trackID,
+      label: particle ? (PDGID_LABELS[particle.pdgid] ?? String(particle.pdgid)) : 'particle',
+      origin: particle?.origin,
+    });
   }
 
   onResetCamera(): void {
@@ -387,6 +438,8 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventTimeSeries.set(series);
     this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
     this.caloSummary.set(summarizeCalo(this.eventDisplayService.getCaloCrystals()));
+    // Track IDs are per event - EventDisplay already dropped the follow.
+    this.followedParticle.set(null);
 
     // A freshly built event's hits start at full opacity, so a layer
     // highlight chosen for the previous event must be re-applied to them.

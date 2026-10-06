@@ -9,7 +9,7 @@ import {
   MeshLambertMaterial,
   MeshBasicMaterial,
   Line,
-  LineDashedMaterial,
+  LineBasicMaterial,
 } from 'three';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 import { heatColor } from '../helpers/heat-color';
@@ -162,10 +162,12 @@ export class SceneManager {
           return;
         }
         const material = child.material;
+        // LineBasicMaterial covers LineDashedMaterial too (its subclass):
+        // truth arrows and trajectories are plain lines, track mode dashed.
         if (
           !(material instanceof MeshLambertMaterial) &&
           !(material instanceof MeshBasicMaterial) &&
-          !(material instanceof LineDashedMaterial)
+          !(material instanceof LineBasicMaterial)
         ) {
           return;
         }

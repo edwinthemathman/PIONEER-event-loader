@@ -1,6 +1,18 @@
-import { Raycaster, Vector2, Camera, Object3D, WebGLRenderer, Intersection, Mesh } from 'three';
+import { Raycaster, Vector2, Vector3, Camera, Object3D, WebGLRenderer, Intersection, Mesh, InstancedMesh } from 'three';
 
-export type SelectionCallback = (object: Object3D | null) => void;
+// How close (in CSS pixels) the cursor must be to a hit's centre for the
+// sub-pixel fallback in nearestOnScreen() to pick it.
+const SCREEN_PICK_RADIUS_PX = 8;
+
+/** A click on the 3D view: what was picked (if anything) and the modifier state that decides what the click means. */
+export interface SelectionEvent {
+  object: Object3D | null;
+  /** Which instance was hit, when `object` is an InstancedMesh (e.g. an ATAR strip). */
+  instanceId?: number;
+  shiftKey: boolean;
+}
+
+export type SelectionCallback = (event: SelectionEvent) => void;
 
 export interface HoverEvent {
   object: Object3D | null;
@@ -47,9 +59,10 @@ export class SelectionManager {
   }
 
   onMouseClick(event: MouseEvent): Object3D | null {
-    const selected = this.raycastAt(event.clientX, event.clientY)?.object ?? null;
-    this.callbacks.forEach((callback) => callback(selected));
-    return selected;
+    const hit = this.raycastAt(event.clientX, event.clientY);
+    const selection: SelectionEvent = { object: hit?.object ?? null, instanceId: hit?.instanceId, shiftKey: event.shiftKey };
+    this.callbacks.forEach((callback) => callback(selection));
+    return selection.object;
   }
 
   private onPointerMove(event: PointerEvent): void {
@@ -70,6 +83,39 @@ export class SelectionManager {
     this.hoverCallbacks.forEach((callback) => callback({ object: null, clientX: 0, clientY: 0 }));
   }
 
+  /**
+   * The rendered object whose centre projects closest to the cursor, within
+   * SCREEN_PICK_RADIUS_PX. Instanced meshes are skipped: their per-instance
+   * centres aren't the object's, and ATAR strips are long enough to ray-pick.
+   */
+  private nearestOnScreen(root: Object3D, clientX: number, clientY: number, rect: DOMRect): Intersection | null {
+    const camera = this.camera!;
+    let best: { object: Object3D; px: number; distance: number; point: Vector3 } | null = null;
+    root.traverse((object) => {
+      const geometry = (object as Partial<Mesh>).geometry;
+      if (!geometry || object instanceof InstancedMesh || !isRendered(object)) {
+        return;
+      }
+      if (!geometry.boundingSphere) {
+        geometry.computeBoundingSphere();
+      }
+      const point = geometry.boundingSphere!.center.clone().applyMatrix4(object.matrixWorld);
+      const ndc = point.clone().project(camera);
+      if (ndc.z < -1 || ndc.z > 1) {
+        return; // behind the camera or past the far plane
+      }
+      const px = Math.hypot(
+        rect.left + ((ndc.x + 1) / 2) * rect.width - clientX,
+        rect.top + ((1 - ndc.y) / 2) * rect.height - clientY,
+      );
+      if (px <= SCREEN_PICK_RADIUS_PX && (!best || px < best.px)) {
+        best = { object, px, distance: point.distanceTo(camera.position), point };
+      }
+    });
+    const found = best as { object: Object3D; distance: number; point: Vector3 } | null;
+    return found ? { object: found.object, distance: found.distance, point: found.point } : null;
+  }
+
   private raycastAt(clientX: number, clientY: number): Intersection | null {
     if (!this.camera || !this.renderer) {
       return null;
@@ -80,8 +126,28 @@ export class SelectionManager {
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const intersects = this.raycaster.intersectObjects(this.candidates, true);
-    return intersects.find((hit) => isRendered(hit.object)) ?? null;
+    // three's default 1-unit (1 mm) line threshold makes every thin truth
+    // line and trajectory a fat pick target that swallows nearby hits.
+    this.raycaster.params.Line = { threshold: 0.3 };
+    // Candidates are in priority order: a hit in an earlier group wins even
+    // if a later group's object is closer to the camera.
+    for (const [i, candidate] of this.candidates.entries()) {
+      const hit = this.raycaster.intersectObject(candidate, true).find((h) => isRendered(h.object));
+      if (hit) {
+        return hit;
+      }
+      // Tracker/ATAR hits are sub-millimetre tubes - often narrower than a
+      // pixel at normal viewing distance, so an exact ray almost never
+      // touches them. For the top-priority group (event data), fall back to
+      // whatever is within a few pixels of the cursor on screen.
+      if (i === 0) {
+        const near = this.nearestOnScreen(candidate, clientX, clientY, rect);
+        if (near) {
+          return near;
+        }
+      }
+    }
+    return null;
   }
 }
 

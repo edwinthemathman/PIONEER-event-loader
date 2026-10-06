@@ -46,6 +46,13 @@ export interface CaloSummary {
   totalEdep: number;
 }
 
+/** The particle currently being followed (shift+click), shown as a dismissible chip. */
+export interface FollowedParticle {
+  trackID: number;
+  label: string;
+  origin?: string;
+}
+
 /** CSS gradient matching the library's crystal heat scale exactly. */
 const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(([t, hex]) => `${hex} ${t * 100}%`).join(', ')})`;
 
@@ -94,6 +101,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() focusedPart: string | null = null;
   @Input() caloSummary: CaloSummary | null = null;
   @Input() bloomEnabled = true;
+  @Input() followedParticle: FollowedParticle | null = null;
   /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
   @Input() atarExploded = false;
   /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
@@ -121,6 +129,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() atarHighlightedLayerChanged = new EventEmitter<number | null>();
   @Output() atarProjectionToggled = new EventEmitter<void>();
   @Output() bloomToggled = new EventEmitter<boolean>();
+  @Output() followCleared = new EventEmitter<void>();
 
   readonly heatGradient = HEAT_GRADIENT;
 

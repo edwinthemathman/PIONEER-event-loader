@@ -450,3 +450,25 @@ place. Newest entries go at the bottom.
     to the next one.
   - Hover/click picking skips hidden objects. Raycasting had been reporting
     the invisible Cabling shell.
+
+### 2026-10-05: Particle linking (Phase 4)
+- **Hover shows a particle's identity and provenance**, e.g. "Tracker · e⁺ ·
+  201 ns · 37 keV · TID 6 · from μ⁺ decay at 201 ns". This comes from the
+  event's truth particle index, with energies in adaptive units. On trajectory
+  files it also shows the creator process.
+- **Shift+click follows a particle across every detector.** Its tracker,
+  ATAR, calo, upstream, truth and trajectory objects stay bright and
+  everything else dims; in strip mode, only the strips it fired stay lit. A
+  "Following e⁺ · TID 6 ✕" chip (or Esc) stops it. A plain click stays the
+  freecam's look-around toggle, which now ignores shift-clicks.
+- **Composition:** the ATAR layer slider and particle-follow both dim via the
+  same baseline-relative opacity, so applying one used to reset the other.
+  `EventDisplay.applyEventDataEmphasis()` is now the single place both are
+  decided: an object stays bright only if it passes both filters.
+- **Picking fixes:**
+  - Event data is checked before detector geometry, so the translucent
+    calorimeter no longer steals hover from hits behind it.
+  - Tracker/ATAR hits are sub-millimetre tubes, often narrower than a
+    pixel, so when the exact ray misses, the nearest event-data object
+    within 8 px is picked.
+  - The line pick threshold dropped from three's default 1 mm to 0.3 mm.

@@ -2,7 +2,8 @@ import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, 
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
-import { SelectionManager, HoverCallback } from './managers/selection-manager';
+import { SelectionManager, HoverCallback, SelectionCallback } from './managers/selection-manager';
+import type { ParticleInfo } from './loaders/truth';
 import { ColorManager } from './managers/color-manager';
 import { ImportManager } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
@@ -21,6 +22,17 @@ import {
 } from './loaders/objects/atar-strips';
 
 export type EventDataFormat = 'json' | 'root';
+
+/** Event-data collections that take part in layer highlighting and particle-follow dimming. */
+const EMPHASIS_COLLECTIONS = [
+  'RNTupleTracker',
+  'RNTupleAtar',
+  'RNTupleCalo',
+  'RNTupleDtar',
+  'RNTupleHaloMon',
+  'RNTupleTruth',
+  'RNTupleTrajectories',
+];
 
 export interface EventDisplayConfig {
   /** ID of the DOM element the renderer's canvas will be mounted into. */
@@ -58,6 +70,11 @@ export class EventDisplay {
   // every time-cutoff change. The planes themselves are geometry, built by
   // ImportManager under each AtarLayer{n}.
   private atarStripPlanes: Group[] = [];
+  private highlightedAtarLayer: number | null = null;
+  private followedTrackId: number | null = null;
+  // Stronger than DIM_OPACITY_FACTOR: following one particle is about
+  // isolating its path from everything else in the event.
+  private readonly FOLLOW_DIM_FACTOR = 0.1;
   private atarStrips = new Map<number, StripState>();
   private eventTimeCutoff: number | null = null;
 
@@ -111,9 +128,11 @@ export class EventDisplay {
     this.rendererManager.init(container);
     this.controlsManager.onResize(container.clientWidth / container.clientHeight);
     this.controlsManager.init(this.rendererManager.getDomElement());
+    // Event data first: hovering a hit should never be blocked by the
+    // translucent calorimeter or tracker shell in front of it.
     this.selectionManager.init(this.controlsManager.getCamera(), this.rendererManager.getRenderer(), [
-      this.sceneManager.getGeometryGroup(),
       this.sceneManager.getEventDataGroup(),
+      this.sceneManager.getGeometryGroup(),
     ]);
 
     window.addEventListener('resize', this.onWindowResize);
@@ -192,6 +211,8 @@ export class EventDisplay {
     this.stateManager.setEventData(eventKey);
     this.atarStrips = accumulateStripHits((group.userData['atarStripHits'] as StripHitInput[] | undefined) ?? []);
     this.eventTimeCutoff = null;
+    this.followedTrackId = null;
+    this.applyEventDataEmphasis();
     this.paintAtarStrips();
     // Refit the camera to include the newly loaded event data - without
     // this, event data at a different scale/position than wherever the
@@ -420,24 +441,69 @@ export class EventDisplay {
         index === null || i === index ? 1 : this.DIM_OPACITY_FACTOR,
       );
     }
+    this.highlightedAtarLayer = index;
+    this.applyEventDataEmphasis();
+  }
 
-    if (index === null) {
-      this.sceneManager.setEventDataOpacityByPredicate('RNTupleAtar', () => true, 1);
-      return;
+  /**
+   * Follows one particle (Geant4 trackID) across every detector: its hits,
+   * truth objects and trajectory stay bright, everything else dims, and in
+   * strip mode only the strips it fired stay lit. `null` stops following.
+   * Combines with the ATAR layer highlight rather than replacing it - see
+   * applyEventDataEmphasis(). Cleared on every new event, since track IDs
+   * are only meaningful within one event.
+   */
+  setFollowedTrack(trackID: number | null): void {
+    this.followedTrackId = trackID;
+    this.applyEventDataEmphasis();
+    this.paintAtarStrips();
+  }
+
+  getFollowedTrack(): number | null {
+    return this.followedTrackId;
+  }
+
+  /** Identity and provenance of one particle in the current event (from the loader's truth index). */
+  getParticle(trackID: number): ParticleInfo | undefined {
+    return (this.currentEventGroup()?.userData['particles'] as Map<number, ParticleInfo> | undefined)?.get(trackID);
+  }
+
+  /** Registers a callback for clicks on the 3D view - see SelectionManager.onSelectionChange(). */
+  onSelect(callback: SelectionCallback): void {
+    this.selectionManager.onSelectionChange(callback);
+  }
+
+  /**
+   * The single place event-data dimming is decided, so the ATAR layer
+   * slider and particle-follow compose: an object stays at full opacity
+   * only if it passes *both* - inside the highlighted layer's z-window (ATAR
+   * hits only) and belonging to the followed track (when one is set).
+   * Applying either feature on its own would otherwise reset the other's
+   * dimming, since both scale the same per-material baseline.
+   */
+  private applyEventDataEmphasis(): void {
+    const zRange =
+      this.highlightedAtarLayer === null
+        ? undefined
+        : (this.sceneManager.findObjectByName(`AtarLayer${this.highlightedAtarLayer}`)?.userData['worldZRange'] as
+            | { min: number; max: number }
+            | undefined);
+    const followed = this.followedTrackId;
+    const factor = followed === null ? this.DIM_OPACITY_FACTOR : this.FOLLOW_DIM_FACTOR;
+
+    for (const collection of EMPHASIS_COLLECTIONS) {
+      const layerFiltered = collection === 'RNTupleAtar' && zRange !== undefined;
+      this.sceneManager.setEventDataOpacityByPredicate(
+        collection,
+        (userData) => {
+          const z = userData['z'];
+          const inLayer = !layerFiltered || (typeof z === 'number' && z >= zRange!.min && z <= zRange!.max);
+          const onTrack = followed === null || userData['trackID'] === followed;
+          return inLayer && onTrack;
+        },
+        factor,
+      );
     }
-
-    const zRange = this.sceneManager.findObjectByName(`AtarLayer${index}`)?.userData['worldZRange'] as
-      | { min: number; max: number }
-      | undefined;
-    if (!zRange) {
-      return;
-    }
-
-    this.sceneManager.setEventDataOpacityByPredicate(
-      'RNTupleAtar',
-      (userData) => typeof userData['z'] === 'number' && userData['z'] >= zRange.min && userData['z'] <= zRange.max,
-      this.DIM_OPACITY_FACTOR,
-    );
   }
 
   getAtarLayerCount(): number {
@@ -511,7 +577,7 @@ export class EventDisplay {
   }
 
   private paintAtarStrips(): void {
-    paintStripHits(this.atarStripPlanes, this.atarStrips, this.eventTimeCutoff);
+    paintStripHits(this.atarStripPlanes, this.atarStrips, this.eventTimeCutoff, this.followedTrackId);
   }
 
   /** Caches the ATAR geometry's bounding box for use by LOD distance checks. */

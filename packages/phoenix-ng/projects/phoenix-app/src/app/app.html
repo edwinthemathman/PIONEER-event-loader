@@ -1,5 +1,5 @@
 <div id="event-display" class="event-display"></div>
-<div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release</div>
+<div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release · Shift+click a hit to follow its particle</div>
 
 @if (hoveredParticle(); as info) {
   <div class="particle-tooltip" [style.left.px]="hoverPosition().x + 12" [style.top.px]="hoverPosition().y + 12">
@@ -11,7 +11,16 @@
       <div>{{ info.time | number: '1.0-2' }} ns</div>
     }
     @if (info.edep !== undefined) {
-      <div>{{ info.edep | number: '1.0-3' }} MeV</div>
+      <div>{{ info.edep }}</div>
+    }
+    @if (info.trackID !== undefined) {
+      <div class="particle-tooltip-track">TID {{ info.trackID }}@if (info.origin) { · {{ info.origin }}}</div>
+    }
+    @if (info.process) {
+      <div class="particle-tooltip-track">created by {{ info.process }}</div>
+    }
+    @if (info.trackID !== undefined) {
+      <div class="particle-tooltip-hint">Shift+click to follow</div>
     }
   </div>
 }
@@ -36,6 +45,8 @@
   [focusedPart]="focusedPart()"
   [caloSummary]="caloSummary()"
   [bloomEnabled]="bloomEnabled()"
+  [followedParticle]="followedParticle()"
+  (followCleared)="followTrack(null)"
   (bloomToggled)="onBloomToggled($event)"
   [atarExploded]="atarExploded()"
   [atarHighlightedLayer]="atarHighlightedLayer()"

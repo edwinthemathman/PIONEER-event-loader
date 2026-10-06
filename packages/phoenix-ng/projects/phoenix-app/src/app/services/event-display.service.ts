@@ -7,6 +7,8 @@ import {
   HoverCallback,
   CrystalEnergy,
   AtarRenderMode,
+  SelectionCallback,
+  ParticleInfo,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -230,6 +232,18 @@ export class EventDisplayService {
 
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
+  }
+
+  onSelect(callback: SelectionCallback): void {
+    this.getEventDisplay().onSelect(callback);
+  }
+
+  setFollowedTrack(trackID: number | null): void {
+    this.getEventDisplay().setFollowedTrack(trackID);
+  }
+
+  getParticle(trackID: number): ParticleInfo | undefined {
+    return this.getEventDisplay().getParticle(trackID);
   }
 
   getCameraMoveSpeed(): number {

@@ -328,6 +328,74 @@ describe('EventDisplay', () => {
     });
   });
 
+  describe('setFollowedTrack() (particle linking)', () => {
+    function setUpEvent(eventDisplay: EventDisplay) {
+      const layer = new Mesh(new BoxGeometry(21.2, 21.2, 0.28), new MeshLambertMaterial({ opacity: 0.15 }));
+      layer.name = 'AtarLayer5';
+      layer.userData['worldZRange'] = { min: 1.3, max: 1.6 };
+      eventDisplay.loadGeometry(layer, 'Detector');
+
+      const hit = (trackID: number, z: number) => {
+        const mesh = new Mesh(new BoxGeometry(0.3, 0.3, 0.3), new MeshBasicMaterial({ opacity: 1 }));
+        mesh.userData['trackID'] = trackID;
+        mesh.userData['z'] = z;
+        return mesh;
+      };
+      const atar = new Group();
+      atar.name = 'RNTupleAtar';
+      const positronInLayer = hit(6, 1.45);
+      const positronOutside = hit(6, 4);
+      const muonInLayer = hit(3, 1.45);
+      atar.add(positronInLayer, positronOutside, muonInLayer);
+      const tracker = new Group();
+      tracker.name = 'RNTupleTracker';
+      const positronTracker = hit(6, 100);
+      const muonTracker = hit(3, 100);
+      tracker.add(positronTracker, muonTracker);
+      const eventGroup = new Group();
+      eventGroup.add(atar, tracker);
+      eventDisplay.sceneManager.addEventDataGroup(eventGroup);
+      return { positronInLayer, positronOutside, muonInLayer, positronTracker, muonTracker };
+    }
+    const opacity = (m: Mesh) => (m.material as MeshBasicMaterial).opacity;
+
+    it("keeps one particle's hits bright across every detector and dims the rest", () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const hits = setUpEvent(eventDisplay);
+
+      eventDisplay.setFollowedTrack(6);
+
+      expect(opacity(hits.positronInLayer)).toBeCloseTo(1);
+      expect(opacity(hits.positronTracker)).toBeCloseTo(1);
+      expect(opacity(hits.muonInLayer)).toBeLessThan(0.2);
+      expect(opacity(hits.muonTracker)).toBeLessThan(0.2);
+      expect(eventDisplay.getFollowedTrack()).toBe(6);
+
+      eventDisplay.setFollowedTrack(null);
+      expect(opacity(hits.muonTracker)).toBeCloseTo(1);
+    });
+
+    it('composes with the ATAR layer highlight instead of undoing it', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const hits = setUpEvent(eventDisplay);
+
+      eventDisplay.setAtarHighlightedLayer(5);
+      eventDisplay.setFollowedTrack(6);
+
+      // Bright only if in layer 5 AND on track 6.
+      expect(opacity(hits.positronInLayer)).toBeCloseTo(1);
+      expect(opacity(hits.positronOutside)).toBeLessThan(0.2);
+      expect(opacity(hits.muonInLayer)).toBeLessThan(0.2);
+      // The layer filter only applies to ATAR hits.
+      expect(opacity(hits.positronTracker)).toBeCloseTo(1);
+
+      // Dropping the follow keeps the layer filter.
+      eventDisplay.setFollowedTrack(null);
+      expect(opacity(hits.muonInLayer)).toBeCloseTo(1);
+      expect(opacity(hits.positronOutside)).toBeLessThan(0.3);
+    });
+  });
+
   describe('setAtarHighlightedLayer()', () => {
     function setUpAtarLayersAndHits(eventDisplay: EventDisplay): {
       layers: Mesh[];

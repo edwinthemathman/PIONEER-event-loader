@@ -36,7 +36,12 @@ export class FreeCameraControls {
   // Esc still works too (the browser handles that natively), but a second
   // click is the primary way to stop looking around without reaching for
   // the keyboard, matching how most sandbox-game freecams behave.
-  private readonly onClick = (): void => {
+  private readonly onClick = (event: MouseEvent): void => {
+    // Shift+click is reserved for picking (following a particle - see
+    // EventDisplay.onSelect()), so it must not grab or release the pointer.
+    if (event.shiftKey) {
+      return;
+    }
     if (this.locked) {
       document.exitPointerLock();
       return;
