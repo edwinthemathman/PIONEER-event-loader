@@ -14,5 +14,9 @@
   {
     "label": "Mudif (μ decay-in-flight)",
     "path": "assets/files/root/simulations/mudif_sim.root"
+  },
+  {
+    "label": "Michel + trajectories (50 events)",
+    "path": "assets/files/root/simulations/michel_track_sim.root"
   }
 ]

@@ -174,6 +174,40 @@ Things worth knowing when interpreting what's on screen:
   per readout window — by `ml.py`. None of it is present in the `*_sim.root`
   files shown here.
 
+### Trajectory sample (`michel_track_sim.root`)
+
+The four samples above save hits only. To also get full per-step particle
+trajectories (the `track` field, `RVec<PIMCTrack>`), the app bundles a small
+extra sample, "Michel + trajectories" (50 events, about 3.9 MB), generated
+natively with the macOS build of `G4Pioneer`:
+
+```bash
+# From the directories they live in: geant4.sh can't self-locate under zsh.
+cd geant4-build/install/bin && source ./geant4.sh
+cd pioneer-framework/main/install && source ./setenv.sh
+export PATH="$PWD/bin:$PATH"
+cd g4run && G4Pioneer michel_track.mac
+```
+
+`g4run/michel_track.mac` is gitignored, so here it is in full:
+
+```
+/control/verbose 1
+/output/SaveTrack true
+/output/FileName ./michel_track_sim
+/control/execute config.mac
+/run/beamOn 50
+```
+
+`/output/SaveTrack` only works in Geant4's PreInit state, so it must come
+*before* `config.mac`, which calls `/run/initialize`. Each `PIMCTrack` record
+is one Geant4 track. Its scalars are `pdgid, trackID, parentID,
+parentProcess, pre_x/y/z, pre_time`, and its per-step vectors are
+`processID, volume, radlen, edep, post_x/y/z, post_px/py/pz, postTime`
+(mm/ns/MeV). The `MCRunHeader` object in the same file maps process IDs to
+names (e.g. 1091 → Transportation, 2002 → hIoni). The 50 events take about 7 s
+on an M-series Mac.
+
 Observation, not a fix: the workspace's `all.py` appears out of sync with
 `baseline.py` (it calls `schedule_full_baseline(cfg)` without the required
 `classes` argument and indexes an output named `"Histogrammer"` that no longer
@@ -272,3 +306,57 @@ Every deviation below is intentional:
   ~6.6MB to the repo/bundle. Real Phoenix instead loads geometry from a
   configurable URL rather than bundling files directly; that's a reasonable
   follow-up if this needs to scale beyond a fixed detector set.
+
+## Development history
+
+A running log of what changed, why, and the non-obvious facts each change
+depended on. Commit messages hold the detail; this keeps the narrative in one
+place. Newest entries go at the bottom.
+
+### 2026-09-01: First real-data display
+- Loaded real PIONEER ROOT geometry (`TGeoManager` via jsroot `build()`) and
+  real RNTuple simulation hits (tracker, ATAR, calo).
+- Added time-tagged hits with a play/pause scrubber, a hit-time histogram, a
+  species legend, activity-scaled playback, a freecam, simulation/event
+  pickers, and the raw-field data inspector.
+
+### 2026-09-14: Detector-specific views
+- Added ATAR focus, edep-scaled ATAR hits with a raw/track toggle, and an ATAR
+  LOD proxy.
+- Added a first attempt at calorimeter crystal light-up, plus DTAR/halo
+  rendering from the `upstream` field.
+- Fixed camera framing by excluding far-flung calo outliers from the scene
+  bounding box.
+
+### 2026-09-15: Scale fix and ATAR viewing
+- **Scale fix:** ROOT `TGeoManager` geometry is in **cm**, but all MC hits are
+  in **mm**, and jsroot does no unit conversion. The whole geometry tree is
+  scaled ×10 once in `ImportManager`. Before that, geometry rendered 10×
+  too small.
+- Added toggleable support/cabling/tracker/calorimeter groups, per-part focus
+  with dim-on-focus, and camera/playback speed sliders. Fixed z-fighting by
+  tightening the camera's near/far planes.
+- **ATAR views:**
+  - the 24 real `atar_sandwich_layer_N` volumes are exposed as
+    `AtarLayer0..23`
+  - exploded-layer view
+  - per-layer highlight slider
+  - 2D Z-X/Z-Y/X-Y projection panel
+  - beam-axis center line
+
+### 2026-09-30 to 10-01: History cleanup and generation docs
+- A commit had accidentally swept in the ~3 GB `geant4-build/` toolchain,
+  which blocked pushes. History was rewritten onto a cleaned `develop`, and the
+  local toolchain is now gitignored.
+- Documented how the `*_sim.root` files are generated.
+- Fixed ATAR focus, layer, explode, and center-line state getting out of sync.
+
+### 2026-10-05: Trajectory sample
+- Generated `michel_track_sim.root` (50 Michel events with `SaveTrack` on)
+  natively. See "Trajectory sample" above for the recipe.
+- Verified with jsroot 7.11.1 that `track`, `decay` (including `daughterMom`),
+  `init`, `info`, and `MCRunHeader.processes` all read correctly in **one
+  sequential pass from entry 0**.
+- Avoid seeking with `firstentry` for these nested-collection fields. jsroot's
+  `CollectionReaderItem.shift()` mis-reads nested collections after a seek
+  when the previous entry's inner collection was empty.
