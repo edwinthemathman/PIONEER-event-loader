@@ -151,6 +151,17 @@
       </label>
     }
 
+    @if (recoState) {
+      <label
+        class="overlay-toggle"
+        title="PIONEER's own reconstruction (Gaudi fast response + tracklet/cluster reco) from the paired *_rec.root, drawn as outlines over the truth"
+      >
+        <input type="checkbox" [checked]="showReco" [disabled]="!recoState.reconstructed" (change)="onOverlayChange('reco', $event)" />
+        Reco
+      </label>
+      <span class="reco-chip" [class.reco-missing]="!recoState.reconstructed" [title]="recoState.title">{{ recoState.text }}</span>
+    }
+
     @if (followedParticle) {
       <span class="follow-chip" [title]="followedParticle.origin ?? ''">
         Following {{ followedParticle.label }} · TID {{ followedParticle.trackID }}

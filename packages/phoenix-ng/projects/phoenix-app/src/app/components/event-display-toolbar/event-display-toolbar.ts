@@ -59,6 +59,16 @@ export interface DecayMarker {
   title: string;
 }
 
+/** Which optional overlay a toggle controls. */
+export type OverlayName = 'truth' | 'trajectories' | 'secondaries' | 'reco';
+
+/** The paired reconstruction's status for the current event. */
+export interface RecoState {
+  reconstructed: boolean;
+  text: string;
+  title: string;
+}
+
 /** The particle currently being followed (shift+click), shown as a dismissible chip. */
 export interface FollowedParticle {
   trackID: number;
@@ -122,6 +132,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() showAllSecondaries = false;
   /** Only files simulated with /output/SaveTrack have trajectories - hides their toggles otherwise. */
   @Input() hasTrajectories = false;
+  /** null when this sim file has no paired *_rec.root - hides the reco controls. */
+  @Input() recoState: RecoState | null = null;
+  @Input() showReco = false;
   /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
   @Input() atarExploded = false;
   /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
@@ -150,7 +163,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() atarProjectionToggled = new EventEmitter<void>();
   @Output() bloomToggled = new EventEmitter<boolean>();
   @Output() followCleared = new EventEmitter<void>();
-  @Output() overlayToggled = new EventEmitter<{ overlay: 'truth' | 'trajectories' | 'secondaries'; visible: boolean }>();
+  @Output() overlayToggled = new EventEmitter<{ overlay: OverlayName; visible: boolean }>();
 
   readonly heatGradient = HEAT_GRADIENT;
 
@@ -200,7 +213,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     this.atarHighlightedLayerChanged.emit(null);
   }
 
-  onOverlayChange(overlay: 'truth' | 'trajectories' | 'secondaries', event: Event): void {
+  onOverlayChange(overlay: OverlayName, event: Event): void {
     this.overlayToggled.emit({ overlay, visible: (event.target as HTMLInputElement).checked });
   }
 

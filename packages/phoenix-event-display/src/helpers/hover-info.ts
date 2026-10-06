@@ -30,6 +30,7 @@ const COLLECTION_LABELS: Record<string, string> = {
   RNTupleHaloMon: 'Halo Monitor',
   RNTupleTruth: 'Truth',
   RNTupleTrajectories: 'Trajectory',
+  RNTupleReco: 'Reco',
 };
 
 /** Nearest ancestor (including the object) that satisfies `test`. */
@@ -82,9 +83,18 @@ export function resolveHoverInfo(object: Object3D, instanceId?: number): HoverIn
     }
   }
 
+  // Reconstruction objects: a crystal or cluster has no single particle.
+  if (object.userData['recoKind'] !== undefined && object.userData['pdgid'] === undefined) {
+    const crystal = object.userData['crystalId'] as number | undefined;
+    return {
+      label: `Reco · ${object.userData['recoKind']}${crystal ? ` ${crystal}` : ''}`,
+      time: object.userData['time'] as number | undefined,
+      edep: object.userData['edep'] as number | undefined,
+    };
+  }
   if (object.userData['pdgid'] !== undefined) {
     const collection = findAncestor(object, (node) => node.name in COLLECTION_LABELS);
-    const truthKind = object.userData['truthKind'] as string | undefined;
+    const truthKind = (object.userData['truthKind'] ?? object.userData['recoKind']) as string | undefined;
     const base = collection ? COLLECTION_LABELS[collection.name] : object.parent?.name || 'Unknown';
     const trackID = object.userData['trackID'] as number | undefined;
     const particle = particleFor(object, trackID);

@@ -4,6 +4,7 @@ import {
   AtarRenderMode,
   CrystalEnergy,
   EventTruth,
+  RecoSummary,
   PDGID_COLORS,
   isNeutrino,
   particleLabel,
@@ -19,6 +20,8 @@ import {
   FollowedParticle,
   EventBadge,
   DecayMarker,
+  RecoState,
+  OverlayName,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
@@ -119,6 +122,26 @@ function decayChapters(truth: EventTruth | null): DecayMarker[] {
   }));
 }
 
+/** Toolbar text for the paired reconstruction (null when no reco file is paired with this sim file). */
+function describeReco(reco: { reconstructed: boolean; summary: RecoSummary | null } | null): RecoState | null {
+  if (!reco) {
+    return null;
+  }
+  if (!reco.reconstructed) {
+    return { reconstructed: false, text: 'Not reconstructed', title: "Reco's event selection dropped this event" };
+  }
+  const s = reco.summary;
+  if (!s) {
+    return { reconstructed: true, text: 'Reco', title: 'Reconstructed hits and clusters (no event summary)' };
+  }
+  const tracklets = s.tracklets.map((t) => particleLabel(t.pdgid)).join(' ');
+  return {
+    reconstructed: true,
+    text: `Reco: E_calo ${formatEnergy(s.caloEnergy)} · E_ATAR ${formatEnergy(s.atarEnergy)} · Δt ${formatTime(s.timeDelay)}`,
+    title: `Reconstructed tracklets: ${tracklets || 'none'} · total ${formatEnergy(s.totalEnergy)}`,
+  };
+}
+
 function summarizeCalo(crystals: CrystalEnergy[]): CaloSummary | null {
   if (crystals.length === 0) {
     return null;
@@ -205,6 +228,8 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly showTrajectories = signal(true);
   protected readonly showAllSecondaries = signal(false);
   protected readonly hasTrajectories = signal(false);
+  protected readonly recoState = signal<RecoState | null>(null);
+  protected readonly showReco = signal(false);
   protected readonly atarExploded = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
   protected readonly atarLayerCount = signal(0);
@@ -489,6 +514,7 @@ export class App implements AfterViewInit, OnDestroy {
     );
     this.decayMarkers.set(decayChapters(truth));
     this.hasTrajectories.set(this.eventDisplayService.hasCollection('RNTupleTrajectories'));
+    this.recoState.set(describeReco(this.eventDisplayService.getEventReco()));
 
     // A freshly built event's hits start at full opacity, so a layer
     // highlight chosen for the previous event must be re-applied to them.
@@ -519,8 +545,11 @@ export class App implements AfterViewInit, OnDestroy {
     }
   }
 
-  onOverlayToggled(change: { overlay: 'truth' | 'trajectories' | 'secondaries'; visible: boolean }): void {
-    if (change.overlay === 'truth') {
+  onOverlayToggled(change: { overlay: OverlayName; visible: boolean }): void {
+    if (change.overlay === 'reco') {
+      this.showReco.set(change.visible);
+      this.eventDisplayService.setCollectionVisible('RNTupleReco', change.visible);
+    } else if (change.overlay === 'truth') {
       this.showTruth.set(change.visible);
       this.eventDisplayService.setCollectionVisible('RNTupleTruth', change.visible);
     } else if (change.overlay === 'trajectories') {

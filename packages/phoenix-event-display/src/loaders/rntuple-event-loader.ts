@@ -15,6 +15,7 @@ import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
 import { energyFraction } from '../helpers/heat-color';
+import { RecoFile, buildRecoCollection, summarizeReco } from './rntuple-reco-loader';
 import {
   PIMCInfo,
   PIMCInit,
@@ -283,6 +284,7 @@ export class RntupleEventLoader extends EventDataLoader {
   private readonly truthCaches = new WeakMap<object, Promise<TruthCache>>();
   private atarRenderMode: AtarRenderMode = 'raw';
   private crystalIndex: CrystalInfo[] = [];
+  private recoFile: RecoFile | null = null;
   private crystalHighlightCallback?: (crystal: CrystalInfo, energy: CrystalEnergy) => void;
 
   /** Opens a .root file from a URL, a browser File, or an in-memory ArrayBuffer. */
@@ -297,6 +299,15 @@ export class RntupleEventLoader extends EventDataLoader {
 
   getAtarRenderMode(): AtarRenderMode {
     return this.atarRenderMode;
+  }
+
+  /**
+   * Pairs this sim file with its reconstruction output, so each event also
+   * gets an (initially hidden) RNTupleReco overlay - see RecoFile. null
+   * unpairs.
+   */
+  setRecoFile(reco: RecoFile | null): void {
+    this.recoFile = reco;
   }
 
   /** Provides the crystal index for calo hit matching and highlighting. */
@@ -779,6 +790,18 @@ export class RntupleEventLoader extends EventDataLoader {
 
     if (minTime !== Infinity && maxTime !== -Infinity) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
+    }
+
+    // Reconstruction overlay. Reco keeps only events passing its selection,
+    // so a paired file can still lack this one - reported, not hidden.
+    if (this.recoFile) {
+      const recoEvent = this.recoFile.eventForSimEntry(entry);
+      if (recoEvent) {
+        eventGroup.add(buildRecoCollection(recoEvent, this.crystalIndex));
+        eventGroup.userData['reco'] = { reconstructed: true, summary: summarizeReco(recoEvent) };
+      } else {
+        eventGroup.userData['reco'] = { reconstructed: false, summary: null };
+      }
     }
 
     // "Didn't go through ATAR" cross-reference: halo-monitor hits whose

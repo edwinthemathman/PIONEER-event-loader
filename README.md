@@ -174,39 +174,48 @@ Things worth knowing when interpreting what's on screen:
   per readout window — by `ml.py`. None of it is present in the `*_sim.root`
   files shown here.
 
-### Trajectory sample (`michel_track_sim.root`)
+### Trajectory sample and reconstruction (`michel_track_sim.root`, `*_rec.root`)
 
-The four samples above save hits only. To also get full per-step particle
-trajectories (the `track` field, `RVec<PIMCTrack>`), the app bundles a small
-extra sample, "Michel + trajectories" (50 events, about 3.9 MB), generated
-natively with the macOS build of `G4Pioneer`:
+The four samples above save hits only. The app also bundles a small
+"Michel + trajectories" sample (50 events, about 3.6 MB) with full per-step
+Geant4 trajectories (the `track` field, `RVec<PIMCTrack>`). It also bundles
+PIONEER's own **reconstruction** output for Michel, Pienu and that sample,
+stored next to each sim file as `<name>_rec.root`.
+
+Both are produced in PIONEER's Docker image
+(`ghcr.io/pioneer-experiment/pioneer:latest-arm64`). The native macOS build
+has `BUILD_DER`/`BUILD_REC` off, so it can't run reconstruction. From a work
+directory holding `baseline.py`, `baseline_geometry.json`, `config.mac`,
+`config_beam_gaus.mac` and the macros:
 
 ```bash
-# From the directories they live in: geant4.sh can't self-locate under zsh.
-cd geant4-build/install/bin && source ./geant4.sh
-cd pioneer-framework/main/install && source ./setenv.sh
-export PATH="$PWD/bin:$PATH"
-cd g4run && G4Pioneer michel_track.mac
+docker run --rm -v "$PIONEERSYS:/simulation" -v "$PWD:/workdir" \
+  ghcr.io/pioneer-experiment/pioneer:latest-arm64 -ic \
+  'cd /workdir && geometry-build baseline_geometry.json \
+     && G4Pioneer michel_track.mac && gaudirun.py michel_track.py'
 ```
 
-`g4run/michel_track.mac` is gitignored, so here it is in full:
+(The image's entrypoint is already `bash`, so pass `-ic '...'`, not `bash -ic`.)
 
-```
-/control/verbose 1
-/output/SaveTrack true
-/output/FileName ./michel_track_sim
-/control/execute config.mac
-/run/beamOn 50
-```
+- **`michel_track.mac`:** `/control/verbose 1`, `/output/SaveTrack true`,
+  `/output/FileName ./michel_track_sim`, `/control/execute config.mac`,
+  `/run/beamOn 50`. `SaveTrack` is PreInit-only, so it must come before
+  `config.mac`'s `/run/initialize`.
+- **`<name>.py`:** a copy of `pioneer-workspace/test.py` with
+  `RunConfiguration("<name>")`. It reads `./<name>_sim.root` and writes
+  `<name>_rec.root` (plus `_hst` histograms the app ignores). Don't use
+  `all.py`; see below.
+- **Run `geometry-build` first.** Reconstruction segfaults (in the
+  `PIGaudiTruth` → `PIRECTrackletHit` transformer) on sim files without an
+  `AtarHeader`. That header is only written when the GDML comes from
+  `geometry-build`. `g4run/`'s old `baseline_geometry.gdml` lacks it.
+- **Speed:** the 715 Michel events reconstruct in about 5 s.
 
-`/output/SaveTrack` only works in Geant4's PreInit state, so it must come
-*before* `config.mac`, which calls `/run/initialize`. Each `PIMCTrack` record
-is one Geant4 track. Its scalars are `pdgid, trackID, parentID,
-parentProcess, pre_x/y/z, pre_time`, and its per-step vectors are
-`processID, volume, radlen, edep, post_x/y/z, post_px/py/pz, postTime`
-(mm/ns/MeV). The `MCRunHeader` object in the same file maps process IDs to
-names (e.g. 1091 → Transportation, 2002 → hIoni). The 50 events take about 7 s
-on an M-series Mac.
+**`PIMCTrack`** is one record per Geant4 track. Its scalars are `pdgid,
+trackID, parentID, parentProcess, pre_x/y/z, pre_time`, and its per-step
+vectors are `processID, volume, radlen, edep, post_x/y/z, post_px/py/pz,
+postTime` (mm/ns/MeV). The file's `MCRunHeader` maps process IDs to names
+(e.g. 1091 → Transportation, 2002 → hIoni).
 
 Observation, not a fix: the workspace's `all.py` appears out of sync with
 `baseline.py` (it calls `schedule_full_baseline(cfg)` without the required
@@ -491,3 +500,38 @@ place. Newest entries go at the bottom.
   picking up changes. If the app looks stale, start a fresh server
   (`npx ng serve --port 4300` in `packages/phoenix-ng`) rather than trusting
   an old one.
+
+### 2026-10-05/06: Reconstruction overlay (Phase 6)
+- **Generated reco output** with PIONEER's Gaudi chain in Docker:
+  `michel_rec.root`, `pienu_rec.root` and `michel_track_rec.root`. See
+  "Trajectory sample and reconstruction" for the recipe, including the
+  `geometry-build`/`AtarHeader` requirement.
+- **The trajectory sample was regenerated in Docker**, so it pairs with its
+  reco. The first native-build version had no `AtarHeader`, and reco crashed
+  on it.
+- **`loaders/rntuple-reco-loader.ts`** reads `rec` once, sequentially (the
+  same nested-collection seek bug as `decay`). It relabels enum fields as
+  `std::atomic<…>`, since jsroot 7.11.1 throws "No columns found" on them.
+  Reco entries map to sim entries via `_Event_mc_info.simIndex`, and reco
+  times are shifted back to the sim clock with `tOffset`.
+- **Auto-pairing:** `EventDisplayService` pairs `X_sim.root` with
+  `X_rec.root` automatically. Events reco's selection dropped show "Not
+  reconstructed".
+- **The "Reco" overlay** (off by default) draws, as outlines:
+  - every reconstructed ATAR strip at its real strip box, tinted by the PID of
+    the tracklet pattern recognition assigned it to;
+  - each crystal with reconstructed energy as its own edges;
+  - LYSO clusters as wire spheres sized by energy.
+
+  A chip shows the reco summary, e.g. "E_calo 37.8 MeV · E_ATAR 3.76 MeV ·
+  Δt 197 ns", against 38.8 MeV in the truth heat map. Reco objects carry
+  the truth `trackID`, so Shift+click follow highlights a particle's reco too.
+- **Verified on real output:** all 26,728 reco ATAR hits in `michel_rec.root`
+  sit exactly on their `fVID` strip centre, with the −1e9 sentinel on the
+  unmeasured axis, and every one belongs to a tracklet (PIDs: π⁺ 703, μ⁺ 672,
+  e⁺ 149).
+- **Not drawn, on purpose:**
+  - Tracklet fits and ATAR vertices: their positions are per-view
+    projections (0 of 2,454 vertices have a real 3D position).
+  - Tracker reco hits: they have z = 0.
+  - Reco classification scores: unpopulated (−1).

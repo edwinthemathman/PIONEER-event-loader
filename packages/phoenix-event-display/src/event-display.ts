@@ -4,6 +4,7 @@ import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
 import { SelectionManager, HoverCallback, SelectionCallback } from './managers/selection-manager';
 import type { EventTruth, ParticleInfo } from './loaders/truth';
+import type { RecoSummary } from './loaders/rntuple-reco-loader';
 import { ColorManager } from './managers/color-manager';
 import { ImportManager } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
@@ -32,6 +33,7 @@ const EMPHASIS_COLLECTIONS = [
   'RNTupleHaloMon',
   'RNTupleTruth',
   'RNTupleTrajectories',
+  'RNTupleReco',
 ];
 
 export interface EventDisplayConfig {
@@ -464,6 +466,15 @@ export class EventDisplay {
 
   getFollowedTrack(): number | null {
     return this.followedTrackId;
+  }
+
+  /**
+   * Whether the current event has a reconstruction (only when the sim file
+   * was paired with its *_rec.root), plus its summary numbers. null when no
+   * reco file is paired.
+   */
+  getEventReco(): { reconstructed: boolean; summary: RecoSummary | null } | null {
+    return (this.currentEventGroup()?.userData['reco'] as { reconstructed: boolean; summary: RecoSummary | null } | undefined) ?? null;
   }
 
   /** Event-level MC truth for the current event (type flags, decay chain, positron stop) - null for non-RNTuple data. */

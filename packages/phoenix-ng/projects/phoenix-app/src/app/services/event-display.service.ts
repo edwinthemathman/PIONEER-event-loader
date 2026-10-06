@@ -10,6 +10,8 @@ import {
   SelectionCallback,
   ParticleInfo,
   EventTruth,
+  RecoFile,
+  RecoSummary,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -95,9 +97,37 @@ export class EventDisplayService {
 
     const loader = new RntupleEventLoader();
     this.eventKeys = await loader.getEventList(file);
+    loader.setRecoFile(typeof source === 'string' ? await this.openPairedReco(source) : null);
     this.rntupleLoader = loader;
     this.rntupleFile = file;
     await this.loadRntupleEvent(0);
+  }
+
+  /**
+   * PIONEER's pipeline names reconstruction output after its sim input
+   * (`<name>_sim.root` → `<name>_rec.root`), so a bundled sim file's reco,
+   * if it was generated, sits right next to it. Missing reco is normal, not
+   * an error.
+   */
+  private async openPairedReco(simPath: string): Promise<RecoFile | null> {
+    if (!/_sim\.root$/.test(simPath)) {
+      return null;
+    }
+    const recoPath = simPath.replace(/_sim\.root$/, '_rec.root');
+    try {
+      const head = await fetch(recoPath, { method: 'HEAD' });
+      if (!head.ok) {
+        return null;
+      }
+      return await RecoFile.open(recoPath);
+    } catch (error) {
+      console.warn(`No usable reconstruction at ${recoPath}`, error);
+      return null;
+    }
+  }
+
+  getEventReco(): { reconstructed: boolean; summary: RecoSummary | null } | null {
+    return this.getEventDisplay().getEventReco();
   }
 
   /**
