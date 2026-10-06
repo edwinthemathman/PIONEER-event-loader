@@ -12,6 +12,7 @@ import {
   LineDashedMaterial,
 } from 'three';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
+import { heatColor } from '../helpers/heat-color';
 
 /**
  * Owns the three.js Scene along with two top-level groups (geometry and event
@@ -22,6 +23,8 @@ export class SceneManager {
   private readonly scene: Scene;
   private readonly geometries: Group;
   private readonly eventData: Group;
+  private readonly litCrystals = new Set<Mesh>();
+  private timeCutoff: number | null = null;
 
   constructor() {
     this.scene = new Scene();
@@ -54,6 +57,7 @@ export class SceneManager {
   }
 
   clearEventData(): void {
+    this.timeCutoff = null;
     while (this.eventData.children.length > 0) {
       this.eventData.remove(this.eventData.children[0]);
     }
@@ -112,7 +116,11 @@ export class SceneManager {
         if (!(child instanceof Mesh)) {
           return;
         }
-        const material = child.material;
+        // A lit crystal stays at full brightness (dimming the rest of the
+        // calorimeter is the point of focusing elsewhere, not dimming the
+        // energy readout) - but its translucent unlit material is still
+        // dimmed, so it's consistent if the crystal goes dark again.
+        const material = (child.userData['unlitMaterial'] ?? child.material) as Mesh['material'];
         if (!(material instanceof MeshLambertMaterial) && !(material instanceof MeshBasicMaterial)) {
           return;
         }
@@ -180,25 +188,39 @@ export class SceneManager {
    * means "show everything".
    */
   setEventDataTimeCutoff(cutoff: number | null): void {
+    this.timeCutoff = cutoff;
     this.eventData.traverse((child) => {
       if (child.userData['time'] !== undefined) {
         child.visible = cutoff === null || child.userData['time'] <= cutoff;
       }
     });
+    // Lit calorimeter crystals are geometry, not event data, but they
+    // follow the same clock: each ignites when its shower arrives.
+    for (const crystal of this.litCrystals) {
+      this.applyCrystalLitState(crystal);
+    }
   }
 
   /**
-   * Every time-tagged event-data object's time (and, when the loader set
-   * one, its pdgid) - e.g. for a UI to draw a hit-time histogram or a
-   * per-species breakdown alongside setEventDataTimeCutoff()'s scrubber.
+   * Every time-tagged *hit*'s time (and, when the loader set one, its
+   * pdgid) - e.g. for a UI to draw a hit-time histogram or a per-species
+   * breakdown alongside setEventDataTimeCutoff()'s scrubber. Collections
+   * flagged `excludeFromTimeSeries` (the MC-truth overlay and trajectories)
+   * are skipped: they're time-tagged so the scrubber can reveal them, but
+   * they aren't detector hits and would distort hit counts.
    */
   getEventDataTimeSeries(): { time: number; pdgid?: number }[] {
     const series: { time: number; pdgid?: number }[] = [];
-    this.eventData.traverse((child) => {
-      if (child.userData['time'] !== undefined) {
-        series.push({ time: child.userData['time'], pdgid: child.userData['pdgid'] });
+    const visit = (node: Object3D) => {
+      if (node.userData['excludeFromTimeSeries']) {
+        return;
       }
-    });
+      if (node.userData['time'] !== undefined) {
+        series.push({ time: node.userData['time'], pdgid: node.userData['pdgid'] });
+      }
+      node.children.forEach(visit);
+    };
+    visit(this.eventData);
     return series;
   }
 
@@ -238,41 +260,61 @@ export class SceneManager {
   }
 
   /**
-   * Highlights a calorimeter crystal by name with an emissive glow color.
-   * Caches the original material color on first touch so it can be restored later.
+   * Lights up a calorimeter crystal with the energy a shower deposited in
+   * it. The crystal swaps to its own opaque, emissive material, colored from
+   * the heat scale by `fraction` (0-1, see energyFraction()). Swapping
+   * rather than tinting the shared-translucent original matters: emissive on
+   * a 0.3-opacity material blends away to almost nothing, and the
+   * translucent shell's depth sorting would hide it behind its neighbours.
+   * The crystal only appears lit once the time cutoff reaches `time`, so
+   * crystals ignite during playback when their shower arrives. Calling it
+   * again for an already-lit crystal updates it in place.
    */
-  highlightCrystal(crystalName: string, glowColor: Color): void {
-    const crystal = this.findObjectByName(crystalName);
-    if (!crystal || !(crystal instanceof Mesh)) {
-      return;
+  lightCrystal(crystal: Mesh, info: { edep: number; time: number; fraction: number }): void {
+    if (!crystal.userData['unlitMaterial']) {
+      crystal.userData['unlitMaterial'] = crystal.material;
     }
+    const unlit = crystal.userData['unlitMaterial'] as MeshLambertMaterial;
+    (crystal.userData['litMaterial'] as MeshLambertMaterial | undefined)?.dispose();
 
-    const material = crystal.material;
-    if (!(material instanceof MeshLambertMaterial)) {
-      return;
-    }
-
-    // Cache original color if this is the first time we're touching it
-    if (!crystal.userData['originalColor']) {
-      crystal.userData['originalColor'] = material.emissive.getHex();
-    }
-
-    // Set emissive to create the glow effect
-    material.emissive.copy(glowColor);
+    const color = heatColor(info.fraction);
+    crystal.userData['litMaterial'] = new MeshLambertMaterial({
+      color,
+      emissive: color.clone().multiplyScalar(0.55 + 0.45 * info.fraction),
+      transparent: true,
+      opacity: 0.92,
+      side: unlit.side,
+    });
+    crystal.userData['litTime'] = info.time;
+    crystal.userData['litEdep'] = info.edep;
+    this.litCrystals.add(crystal);
+    this.applyCrystalLitState(crystal);
   }
 
-  /**
-   * Resets all highlighted crystals back to their original emissive colors.
-   * Called before loading a new event to clear highlights from the prior one.
-   */
-  resetHighlightedCrystals(): void {
-    this.geometries.traverse((node) => {
-      if (node instanceof Mesh && node.userData['originalColor'] !== undefined) {
-        const material = node.material;
-        if (material instanceof MeshLambertMaterial) {
-          material.emissive.setHex(node.userData['originalColor']);
-        }
+  /** Every currently-lit crystal mesh, e.g. for a UI legend or tests. */
+  getLitCrystals(): Mesh[] {
+    return [...this.litCrystals];
+  }
+
+  /** Restores every lit crystal to its normal translucent material - called before each new event. */
+  resetLitCrystals(): void {
+    for (const crystal of this.litCrystals) {
+      crystal.material = crystal.userData['unlitMaterial'] as MeshLambertMaterial;
+      (crystal.userData['litMaterial'] as MeshLambertMaterial).dispose();
+      crystal.renderOrder = 0;
+      for (const key of ['unlitMaterial', 'litMaterial', 'litTime', 'litEdep', 'lit']) {
+        delete crystal.userData[key];
       }
-    });
+    }
+    this.litCrystals.clear();
+  }
+
+  private applyCrystalLitState(crystal: Mesh): void {
+    const lit = this.timeCutoff === null || (crystal.userData['litTime'] as number) <= this.timeCutoff;
+    crystal.userData['lit'] = lit;
+    crystal.material = (lit ? crystal.userData['litMaterial'] : crystal.userData['unlitMaterial']) as MeshLambertMaterial;
+    // Draw lit crystals after the translucent shell, so the glowing ones
+    // composite over their unlit neighbours instead of under them.
+    crystal.renderOrder = lit ? 2 : 0;
   }
 }

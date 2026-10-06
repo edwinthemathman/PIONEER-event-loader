@@ -1,107 +1,81 @@
-import { Group, Mesh, BoxGeometry, MeshLambertMaterial, Color, Vector3 } from 'three';
-import {
-  buildCrystalIndex,
-  matchCrystal,
-  matchCrystalByIndex,
-  CrystalInfo,
-} from '../src/helpers/crystal-matcher';
+import { Group, Mesh, BoxGeometry, MeshLambertMaterial, Vector3 } from 'three';
+import { buildCrystalIndex, matchCrystal, matchCrystalByIndex, CrystalInfo } from '../src/helpers/crystal-matcher';
+
+function crystalMesh(name: string, x = 0): Mesh {
+  const mesh = new Mesh(new BoxGeometry(10, 10, 10), new MeshLambertMaterial({ color: 0xffffff }));
+  mesh.name = name;
+  mesh.position.set(x, 0, 0);
+  return mesh;
+}
+
+function info(volumeId: number, centroid: Vector3): CrystalInfo {
+  return { volumeId, centroid, mesh: new Mesh() };
+}
 
 describe('crystal-matcher', () => {
   describe('buildCrystalIndex', () => {
-    it('extracts crystals matching the real naming pattern crystal_<index>_<volumeId>', () => {
+    it('indexes crystals by the copy number ImportManager stashes before renaming them all to CrystalShell', () => {
+      // The regression this guards: once every crystal was renamed to
+      // 'CrystalShell', a name-only index matched zero crystals and no
+      // calo shower ever lit anything.
       const group = new Group();
-
-      // Real crystal meshes are named "crystal_<paddedIndex>_<volumeId>"
-      // (e.g. "crystal_142_300142") - confirmed against default-lyso.root.
       for (let i = 0; i < 5; i++) {
-        const mesh = new Mesh(
-          new BoxGeometry(10, 10, 10),
-          new MeshLambertMaterial({ color: 0xffffff }),
-        );
-        mesh.name = `crystal_${String(i).padStart(3, '0')}_${300000 + i}`;
-        mesh.position.set(i * 50, 0, 0);
+        const mesh = crystalMesh('CrystalShell', i * 50);
+        mesh.userData['crystalId'] = 300000 + i;
         group.add(mesh);
       }
 
-      // Wrapping meshes ("crystal_wrapping_000_350000") should be ignored
-      const other = new Mesh(new BoxGeometry(10, 10, 10), new MeshLambertMaterial());
-      other.name = 'crystal_wrapping_000_350000';
-      group.add(other);
+      const index = buildCrystalIndex(group);
+
+      expect(index.map((c) => c.volumeId)).toEqual([300000, 300001, 300002, 300003, 300004]);
+      expect(index[2].mesh).toBe(group.children[2]);
+      expect(index[2].centroid.x).toBeCloseTo(100);
+    });
+
+    it('falls back to the raw crystal_<index>_<volumeId> name, and ignores wrapping volumes', () => {
+      const group = new Group();
+      group.add(crystalMesh('crystal_142_300142'));
+      group.add(crystalMesh('crystal_wrapping_000_350000'));
 
       const index = buildCrystalIndex(group);
 
-      expect(index.length).toBe(5);
-      expect(index.every((c) => c.name.match(/^crystal_\d+_\d+$/))).toBe(true);
-      expect(index.map((c) => c.volumeId).sort((a, b) => a - b)).toEqual([300000, 300001, 300002, 300003, 300004]);
-      // Verify centroids are computed
-      expect(index.every((c) => c.centroid instanceof Vector3)).toBe(true);
+      expect(index.map((c) => c.volumeId)).toEqual([300142]);
     });
 
     it('handles empty geometry group', () => {
-      const group = new Group();
-      const index = buildCrystalIndex(group);
-      expect(index.length).toBe(0);
+      expect(buildCrystalIndex(new Group())).toEqual([]);
     });
   });
 
   describe('matchCrystal', () => {
-    let crystalIndex: CrystalInfo[];
-
-    beforeEach(() => {
-      crystalIndex = [
-        { name: 'crystal_000_300000', volumeId: 300000, centroid: new Vector3(0, 0, 0) },
-        { name: 'crystal_001_300001', volumeId: 300001, centroid: new Vector3(100, 0, 0) },
-        { name: 'crystal_002_300002', volumeId: 300002, centroid: new Vector3(0, 100, 0) },
-      ];
-    });
+    const crystalIndex = [
+      info(300000, new Vector3(0, 0, 0)),
+      info(300001, new Vector3(100, 0, 0)),
+      info(300002, new Vector3(0, 100, 0)),
+    ];
 
     it('finds the nearest crystal within maxDistance', () => {
-      const position = new Vector3(10, 10, 0);
-      const nearest = matchCrystal(position, crystalIndex, 200);
-      expect(nearest).toBe('crystal_000_300000');
+      expect(matchCrystal(new Vector3(10, 10, 0), crystalIndex, 200)?.volumeId).toBe(300000);
     });
 
     it('returns null if no crystal is within maxDistance', () => {
-      const position = new Vector3(1000, 1000, 1000);
-      const nearest = matchCrystal(position, crystalIndex, 50);
-      expect(nearest).toBeNull();
-    });
-
-    it('rejects matches beyond maxDistance even if they are nearest', () => {
-      const position = new Vector3(50, 0, 0);
-      const nearest = matchCrystal(position, crystalIndex, 30);
-      expect(nearest).toBeNull();
-    });
-
-    it('handles empty crystal index', () => {
-      const result = matchCrystal(new Vector3(0, 0, 0), [], 200);
-      expect(result).toBeNull();
+      expect(matchCrystal(new Vector3(1000, 1000, 1000), crystalIndex, 50)).toBeNull();
+      expect(matchCrystal(new Vector3(50, 0, 0), crystalIndex, 30)).toBeNull();
+      expect(matchCrystal(new Vector3(0, 0, 0), [], 200)).toBeNull();
     });
   });
 
   describe('matchCrystalByIndex', () => {
-    let crystalIndex: CrystalInfo[];
+    const crystalIndex = [info(300000, new Vector3()), info(300001, new Vector3()), info(300100, new Vector3())];
 
-    beforeEach(() => {
-      crystalIndex = [
-        { name: 'crystal_000_300000', volumeId: 300000, centroid: new Vector3(0, 0, 0) },
-        { name: 'crystal_001_300001', volumeId: 300001, centroid: new Vector3(100, 0, 0) },
-        { name: 'crystal_100_300100', volumeId: 300100, centroid: new Vector3(0, 100, 0) },
-      ];
+    it('matches caloID directly to its crystal by volume ID', () => {
+      expect(matchCrystalByIndex(300000, crystalIndex)).toBe(crystalIndex[0]);
+      expect(matchCrystalByIndex(300100, crystalIndex)).toBe(crystalIndex[2]);
     });
 
-    it('matches caloID directly to crystal name by volume ID', () => {
-      expect(matchCrystalByIndex(300000, crystalIndex)).toBe('crystal_000_300000');
-      expect(matchCrystalByIndex(300001, crystalIndex)).toBe('crystal_001_300001');
-      expect(matchCrystalByIndex(300100, crystalIndex)).toBe('crystal_100_300100');
-    });
-
-    it('returns null for out-of-range caloID', () => {
+    it('returns null for out-of-range or unknown caloIDs', () => {
       expect(matchCrystalByIndex(299999, crystalIndex)).toBeNull();
       expect(matchCrystalByIndex(310000, crystalIndex)).toBeNull();
-    });
-
-    it('returns null if crystal does not exist in index', () => {
       expect(matchCrystalByIndex(300999, crystalIndex)).toBeNull();
     });
   });

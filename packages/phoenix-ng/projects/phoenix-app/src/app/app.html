@@ -8,7 +8,10 @@
       <div>{{ info.particleLabel }}</div>
     }
     @if (info.time !== undefined) {
-      <div>{{ info.time }} ns</div>
+      <div>{{ info.time | number: '1.0-2' }} ns</div>
+    }
+    @if (info.edep !== undefined) {
+      <div>{{ info.edep | number: '1.0-3' }} MeV</div>
     }
   </div>
 }
@@ -31,6 +34,9 @@
   [cameraMoveSpeed]="cameraMoveSpeed()"
   [playbackSpeedMultiplier]="playbackSpeedMultiplier()"
   [focusedPart]="focusedPart()"
+  [caloSummary]="caloSummary()"
+  [bloomEnabled]="bloomEnabled()"
+  (bloomToggled)="onBloomToggled($event)"
   [atarExploded]="atarExploded()"
   [atarHighlightedLayer]="atarHighlightedLayer()"
   [atarLayerCount]="atarLayerCount()"

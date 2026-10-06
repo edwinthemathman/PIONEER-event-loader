@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3, Color, Line, BufferGeometry, BufferAttribute, LineDashedMaterial } from 'three';
+import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, LineDashedMaterial } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -10,7 +10,8 @@ import { StateManager } from './managers/state-manager';
 import { UrlOptionsManager } from './managers/url-options-manager';
 import { EventDataLoader } from './loaders/event-data-loader';
 import { expandBoxExcludingFlagged, EXCLUDE_FROM_CAMERA_FIT } from './helpers/bounding-box';
-import { buildCrystalIndex } from './helpers/crystal-matcher';
+import { buildCrystalIndex, CrystalInfo } from './helpers/crystal-matcher';
+import type { CrystalEnergy } from './loaders/rntuple-event-loader';
 
 export type EventDataFormat = 'json' | 'root';
 
@@ -166,8 +167,8 @@ export class EventDisplay {
       (loader as any).setCrystalIndex(crystalIndex);
     }
     if ('setCrystalHighlightCallback' in loader && typeof (loader as any).setCrystalHighlightCallback === 'function') {
-      (loader as any).setCrystalHighlightCallback((name: string, color: Color) => {
-        this.highlightCrystal(name, color);
+      (loader as any).setCrystalHighlightCallback((crystal: CrystalInfo, energy: CrystalEnergy) => {
+        this.sceneManager.lightCrystal(crystal.mesh, energy);
       });
     }
     const group = await loader.buildEventData(rawSource, eventKey, this.colorManager);
@@ -236,7 +237,7 @@ export class EventDisplay {
   }
 
   clearEvent(): void {
-    this.sceneManager.resetHighlightedCrystals();
+    this.sceneManager.resetLitCrystals();
     this.sceneManager.clearEventData();
     this.stateManager.clear();
   }
@@ -562,11 +563,26 @@ export class EventDisplay {
   }
 
   /**
-   * Highlights a calorimeter crystal by name with an emissive glow color.
-   * Delegates to SceneManager which handles caching original colors and restoration.
+   * Energy per lit calorimeter crystal in the current event, hottest first
+   * (computed by RntupleEventLoader - see CrystalEnergy). Empty for events
+   * with no calo showers.
    */
-  highlightCrystal(crystalName: string, glowColor: Color): void {
-    this.sceneManager.highlightCrystal(crystalName, glowColor);
+  getCaloCrystals(): CrystalEnergy[] {
+    return (this.currentEventGroup()?.userData['caloCrystals'] as CrystalEnergy[] | undefined) ?? [];
+  }
+
+  /** Toggles bloom post-processing (makes lit calorimeter crystals glow). */
+  setBloomEnabled(enabled: boolean): void {
+    this.rendererManager.setBloomEnabled(enabled);
+  }
+
+  getBloomEnabled(): boolean {
+    return this.rendererManager.getBloomEnabled();
+  }
+
+  private currentEventGroup(): Object3D | undefined {
+    const eventDataGroup = this.sceneManager.getEventDataGroup();
+    return eventDataGroup.children[eventDataGroup.children.length - 1];
   }
 
   /**

@@ -15,3 +15,7 @@ export * from './loaders/rntuple-event-loader';
 export * from './loaders/objects/tracks';
 export * from './helpers/constants';
 export * from './helpers/hover-info';
+export * from './helpers/heat-color';
+export * from './helpers/event-type';
+export * from './helpers/particle-label';
+export * from './loaders/truth';

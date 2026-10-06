@@ -5,6 +5,7 @@ import {
   RntupleEventLoader,
   isRNTupleFile,
   HoverCallback,
+  CrystalEnergy,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -213,6 +214,15 @@ export class EventDisplayService {
   /** Track IDs of halo-monitor hits in the current event that never registered in the ATAR - candidate beam-halo particles that missed the target. */
   getHaloTrackIds(): Set<number> {
     return this.getEventDisplay().getHaloTrackIds();
+  }
+
+  /** Energy per lit calorimeter crystal in the current event, hottest first. */
+  getCaloCrystals(): CrystalEnergy[] {
+    return this.getEventDisplay().getCaloCrystals();
+  }
+
+  setBloomEnabled(enabled: boolean): void {
+    this.getEventDisplay().setBloomEnabled(enabled);
   }
 
   onHover(callback: HoverCallback): void {

@@ -248,6 +248,15 @@ export class ImportManager {
     // at ~25 units radius) - confirmed live as the detector's structurally
     // necessary hermetic parts, not occluding "clutter" but core design.
     this.renameAllMatching(cloned, /^tracker_layer_(sph|cyl)_/, 'TrackerLayers');
+    // Keep each crystal's Geant4 copy number (= PIMCCalo.caloID) before the
+    // shared rename erases it from the name - buildCrystalIndex() needs it
+    // to light up the crystal a shower actually hit.
+    cloned.traverse((node) => {
+      const match = /^crystal_\d+_(\d+)$/.exec(node.name);
+      if (match && node instanceof Mesh) {
+        node.userData['crystalId'] = Number(match[1]);
+      }
+    });
     this.renameAllMatching(cloned, /^crystal_\d+_\d+$/, 'CrystalShell');
     // Apply distinct material treatment to both groups, so they visually
     // read as detector infrastructure rather than event data.
@@ -258,6 +267,12 @@ export class ImportManager {
           m.color.setHex(0x4488cc); // Faint blue-cyan tint
           m.opacity = 0.3;
           m.transparent = true;
+          // 311 overlapping translucent crystals sorted only by object centre
+          // otherwise occlude each other at random - including the ones lit
+          // up by calo showers (SceneManager.lightCrystal()).
+          if (node.name === 'CrystalShell') {
+            m.depthWrite = false;
+          }
         }
       }
     });

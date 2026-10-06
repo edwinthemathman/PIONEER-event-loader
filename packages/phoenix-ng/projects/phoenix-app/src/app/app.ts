@@ -1,11 +1,13 @@
+import { DecimalPipe } from '@angular/common';
 import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
-import { PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
+import { CrystalEnergy, PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
   GeometryFileOption,
   GeometryVisibilityOption,
   SimulationFileOption,
   SpeciesCount,
+  CaloSummary,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
@@ -64,6 +66,20 @@ interface HoveredParticle {
   label: string;
   particleLabel?: string;
   time?: number;
+  edep?: number;
+}
+
+function summarizeCalo(crystals: CrystalEnergy[]): CaloSummary | null {
+  if (crystals.length === 0) {
+    return null;
+  }
+  const energies = crystals.map((c) => c.edep);
+  return {
+    crystals: crystals.length,
+    minEdep: Math.min(...energies),
+    maxEdep: Math.max(...energies),
+    totalEdep: energies.reduce((sum, e) => sum + e, 0),
+  };
 }
 
 function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff: number | null): SpeciesCount[] {
@@ -91,7 +107,7 @@ function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff
 
 @Component({
   selector: 'app-root',
-  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel],
+  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel, DecimalPipe],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -129,6 +145,9 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
   protected readonly focusedPart = signal<string | null>(null);
+  /** Lit-crystal energy range for the toolbar's calorimeter legend - null when the event has no calo showers. */
+  protected readonly caloSummary = signal<CaloSummary | null>(null);
+  protected readonly bloomEnabled = signal(true);
   protected readonly atarExploded = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
   protected readonly atarLayerCount = signal(0);
@@ -157,6 +176,7 @@ export class App implements AfterViewInit, OnDestroy {
         label: info.label,
         particleLabel: info.pdgid !== undefined ? (PDGID_LABELS[info.pdgid] ?? String(info.pdgid)) : undefined,
         time: info.time,
+        edep: info.edep,
       });
       this.hoverPosition.set({ x: clientX, y: clientY });
     });
@@ -365,6 +385,7 @@ export class App implements AfterViewInit, OnDestroy {
     const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
     this.eventTimeSeries.set(series);
     this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
+    this.caloSummary.set(summarizeCalo(this.eventDisplayService.getCaloCrystals()));
 
     // A freshly built event's hits start at full opacity, so a layer
     // highlight chosen for the previous event must be re-applied to them.
@@ -393,6 +414,11 @@ export class App implements AfterViewInit, OnDestroy {
     } finally {
       this.inspectorLoading.set(false);
     }
+  }
+
+  onBloomToggled(enabled: boolean): void {
+    this.bloomEnabled.set(enabled);
+    this.eventDisplayService.setBloomEnabled(enabled);
   }
 
   onTimeCutoffChanged(value: number): void {

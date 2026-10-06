@@ -5,6 +5,8 @@ export interface HoverInfo {
   label: string; // Detector subsystem where the particle came from (Tracker, ATAR, Calo, DTAR, Halo Monitor)
   pdgid?: number;
   time?: number;
+  /** Energy deposited (MeV) - per hit, or summed per crystal for a lit calorimeter crystal. */
+  edep?: number;
 }
 
 /**
@@ -30,10 +32,10 @@ const COLLECTION_LABELS: Record<string, string> = {
  * the same naming convention is automatically covered here, falling back to
  * the raw group name for one not yet in COLLECTION_LABELS.
  *
- * Falls back to the object's own `name` for anything else (e.g. a geometry
- * mesh, which carries its ROOT TGeoManager volume name - see
- * ImportManager.loadGeometryFromRoot()) - a bonus if a bare geometry volume
- * itself is what's hovered rather than event data.
+ * A calorimeter crystal lit by a shower (SceneManager.lightCrystal())
+ * reports its copy number and the event's summed energy in it. Anything else
+ * falls back to the object's own `name` (e.g. a geometry mesh, which carries
+ * its ROOT TGeoManager volume name - see ImportManager.loadGeometryFromRoot()).
  */
 export function resolveHoverInfo(object: Object3D): HoverInfo | null {
   if (object.userData['pdgid'] !== undefined) {
@@ -42,6 +44,14 @@ export function resolveHoverInfo(object: Object3D): HoverInfo | null {
       label: COLLECTION_LABELS[collectionName] ?? (collectionName || 'Unknown'),
       pdgid: object.userData['pdgid'] as number,
       time: object.userData['time'] as number | undefined,
+      edep: object.userData['edep'] as number | undefined,
+    };
+  }
+  if (object.userData['lit']) {
+    return {
+      label: `Crystal ${object.userData['crystalId'] ?? ''}`.trim(),
+      time: object.userData['litTime'] as number,
+      edep: object.userData['litEdep'] as number,
     };
   }
   if (object.name) {

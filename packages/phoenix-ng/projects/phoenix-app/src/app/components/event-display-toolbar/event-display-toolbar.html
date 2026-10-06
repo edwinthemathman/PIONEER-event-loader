@@ -127,6 +127,24 @@
       </div>
     }
 
+    @if (caloSummary) {
+      <div
+        class="calo-legend"
+        title="Calorimeter crystals lit by this event's showers, colored by summed energy deposit (log scale). Each crystal lights up when its shower arrives during playback."
+      >
+        <span class="calo-legend-title">Calo {{ caloSummary.crystals }} crystals · {{ caloSummary.totalEdep | number: '1.0-1' }} MeV</span>
+        <span class="calo-scale">
+          <span class="calo-scale-end">{{ caloSummary.minEdep | number: '1.0-1' }}</span>
+          <span class="calo-scale-bar" [style.background]="heatGradient"></span>
+          <span class="calo-scale-end">{{ caloSummary.maxEdep | number: '1.0-1' }} MeV</span>
+        </span>
+        <label class="bloom-toggle">
+          <input type="checkbox" [checked]="bloomEnabled" (change)="onBloomChange($event)" />
+          Glow
+        </label>
+      </div>
+    }
+
     @if (timeRange) {
       <div class="time-scrubber">
         <button type="button" class="play-toggle" (click)="onPlayToggled()" [attr.aria-label]="playing ? 'Pause' : 'Play'">

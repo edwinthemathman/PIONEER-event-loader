@@ -388,3 +388,30 @@ place. Newest entries go at the bottom.
   in its own try/catch. One pass takes ≤11 ms on the 2000-event samples, with
   zero read errors. A failure leaves truth empty but never breaks hit
   rendering.
+
+### 2026-10-05: Calorimeter lights up (Phase 2)
+- **Fixed a silent bug: crystal highlighting had never worked.**
+  `ImportManager` renames all 311 crystals to `CrystalShell` (for the
+  visibility toggle), and that rename ran *before* `buildCrystalIndex()`
+  searched for the original `crystal_<n>_<id>` names, so it matched zero
+  crystals. The copy number (= `PIMCCalo.caloID`) is now stashed in
+  `userData.crystalId` before the rename, and crystals are addressed by mesh
+  reference, never by name.
+- **Energy is summed per crystal.** `calo` has one entry per (track, crystal),
+  about 2 per lit crystal per event.
+  - Each lit crystal swaps to its own opaque material, colored on a log heat
+    scale (`helpers/heat-color.ts`) from deep red through orange to
+    white-hot.
+  - The translucent shell no longer writes depth, so lit crystals aren't hidden
+    behind their neighbours.
+  - Crystals ignite during playback when their first shower arrives.
+  - Focusing another detector part dims the shell but not the lit crystals.
+- **Bloom post-processing** (`UnrealBloomPass` in `RendererManager`, on by
+  default, with a "Glow" toggle) makes the hottest crystals glow.
+- **Toolbar legend** "Calo N crystals · total MeV" shows the heat scale's MeV
+  range.
+- Hovering a lit crystal shows its copy number, energy, and first-hit time.
+  Shower centroid markers now scale with energy.
+- **Hit time series** (histogram, species legend) now skips the truth overlay
+  and trajectories via `userData.excludeFromTimeSeries`, so Phase 1's arrows
+  don't inflate hit counts.

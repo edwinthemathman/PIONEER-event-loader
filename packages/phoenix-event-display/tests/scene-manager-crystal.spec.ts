@@ -1,87 +1,111 @@
-import { Mesh, BoxGeometry, MeshLambertMaterial, Color } from 'three';
+import { Mesh, BoxGeometry, MeshLambertMaterial, Group } from 'three';
 import { SceneManager } from '../src/managers/scene-manager';
+import { heatColor } from '../src/helpers/heat-color';
 
-describe('SceneManager crystal highlighting', () => {
+function addCrystal(sceneManager: SceneManager): Mesh {
+  const crystal = new Mesh(
+    new BoxGeometry(10, 10, 10),
+    new MeshLambertMaterial({ color: 0x4488cc, transparent: true, opacity: 0.3, depthWrite: false }),
+  );
+  crystal.name = 'CrystalShell';
+  sceneManager.addGeometry(crystal, 'CrystalShell');
+  return crystal;
+}
+
+describe('SceneManager calorimeter crystal lighting', () => {
   let sceneManager: SceneManager;
 
   beforeEach(() => {
     sceneManager = new SceneManager();
   });
 
-  it('highlights a crystal by name with an emissive glow', () => {
-    // Create a test crystal mesh
-    const crystal = new Mesh(
-      new BoxGeometry(10, 10, 10),
-      new MeshLambertMaterial({ color: 0xffffff, emissive: 0x000000 }),
-    );
-    crystal.name = 'crystal_000';
-    sceneManager.getGeometryGroup().add(crystal);
+  it('swaps a hit crystal to an opaque, heat-colored emissive material drawn after the shell', () => {
+    const crystal = addCrystal(sceneManager);
+    const unlit = crystal.material as MeshLambertMaterial;
 
-    const glowColor = new Color(0xff0000);
-    sceneManager.highlightCrystal('crystal_000', glowColor);
+    sceneManager.lightCrystal(crystal, { edep: 34.5, time: 205, fraction: 1 });
 
-    const material = crystal.material as MeshLambertMaterial;
-    expect(material.emissive.getHex()).toBe(0xff0000);
-    // Original color should be cached
-    expect(crystal.userData['originalColor']).toBe(0x000000);
+    const lit = crystal.material as MeshLambertMaterial;
+    expect(lit).not.toBe(unlit);
+    expect(lit.opacity).toBeGreaterThan(0.9);
+    expect(lit.color.getHex()).toBe(heatColor(1).getHex());
+    expect(lit.emissive.getHex()).not.toBe(0x000000);
+    expect(crystal.renderOrder).toBe(2);
+    expect(crystal.userData['litEdep']).toBe(34.5);
+    expect(sceneManager.getLitCrystals()).toEqual([crystal]);
   });
 
-  it('caches original color on first highlight', () => {
-    const crystal = new Mesh(
-      new BoxGeometry(10, 10, 10),
-      new MeshLambertMaterial({ color: 0xffffff, emissive: 0x112233 }),
+  it('colors cooler crystals differently from the hottest', () => {
+    const hot = addCrystal(sceneManager);
+    const cool = addCrystal(sceneManager);
+    sceneManager.lightCrystal(hot, { edep: 30, time: 0, fraction: 1 });
+    sceneManager.lightCrystal(cool, { edep: 0.5, time: 0, fraction: 0.1 });
+
+    expect((cool.material as MeshLambertMaterial).color.getHex()).not.toBe(
+      (hot.material as MeshLambertMaterial).color.getHex(),
     );
-    crystal.name = 'test_crystal';
-    sceneManager.getGeometryGroup().add(crystal);
-
-    sceneManager.highlightCrystal('test_crystal', new Color(0xff0000));
-    const firstCached = crystal.userData['originalColor'];
-
-    // Highlight again with different color
-    sceneManager.highlightCrystal('test_crystal', new Color(0x00ff00));
-    const secondCached = crystal.userData['originalColor'];
-
-    // Original color should remain cached from first call
-    expect(firstCached).toBe(secondCached);
-    expect(firstCached).toBe(0x112233);
   });
 
-  it('resets all highlighted crystals to original emissive colors', () => {
-    // Create two crystals
-    const crystal1 = new Mesh(
-      new BoxGeometry(10, 10, 10),
-      new MeshLambertMaterial({ color: 0xffffff, emissive: 0x111111 }),
-    );
-    crystal1.name = 'crystal_000';
-    sceneManager.getGeometryGroup().add(crystal1);
+  it('restores the exact original material on reset, even after lighting a crystal twice', () => {
+    // The old emissive-tint version cached "!originalColor", which treated a
+    // black (0x000000) original as uncached and restored the glow instead.
+    const crystal = addCrystal(sceneManager);
+    const unlit = crystal.material;
 
-    const crystal2 = new Mesh(
-      new BoxGeometry(10, 10, 10),
-      new MeshLambertMaterial({ color: 0xffffff, emissive: 0x222222 }),
-    );
-    crystal2.name = 'crystal_001';
-    sceneManager.getGeometryGroup().add(crystal2);
+    sceneManager.lightCrystal(crystal, { edep: 5, time: 0, fraction: 0.5 });
+    sceneManager.lightCrystal(crystal, { edep: 9, time: 0, fraction: 0.8 });
+    sceneManager.resetLitCrystals();
 
-    // Highlight both
-    sceneManager.highlightCrystal('crystal_000', new Color(0xff0000));
-    sceneManager.highlightCrystal('crystal_001', new Color(0x00ff00));
-
-    // Verify they are highlighted
-    expect((crystal1.material as MeshLambertMaterial).emissive.getHex()).toBe(0xff0000);
-    expect((crystal2.material as MeshLambertMaterial).emissive.getHex()).toBe(0x00ff00);
-
-    // Reset
-    sceneManager.resetHighlightedCrystals();
-
-    // Verify they are restored
-    expect((crystal1.material as MeshLambertMaterial).emissive.getHex()).toBe(0x111111);
-    expect((crystal2.material as MeshLambertMaterial).emissive.getHex()).toBe(0x222222);
+    expect(crystal.material).toBe(unlit);
+    expect(crystal.renderOrder).toBe(0);
+    expect(crystal.userData['litMaterial']).toBeUndefined();
+    expect(sceneManager.getLitCrystals()).toEqual([]);
   });
 
-  it('handles highlighting non-existent crystals gracefully', () => {
-    // Should not throw
-    sceneManager.highlightCrystal('nonexistent_crystal', new Color(0xff0000));
-    // And should not throw on reset either
-    sceneManager.resetHighlightedCrystals();
+  it('ignites each crystal only once the playback time cutoff reaches its shower', () => {
+    const crystal = addCrystal(sceneManager);
+    const unlit = crystal.material;
+    sceneManager.lightCrystal(crystal, { edep: 20, time: 200, fraction: 1 });
+
+    sceneManager.setEventDataTimeCutoff(150);
+    expect(crystal.material).toBe(unlit);
+    expect(crystal.userData['lit']).toBe(false);
+
+    sceneManager.setEventDataTimeCutoff(250);
+    expect(crystal.material).not.toBe(unlit);
+    expect(crystal.userData['lit']).toBe(true);
+
+    sceneManager.setEventDataTimeCutoff(null);
+    expect(crystal.userData['lit']).toBe(true);
+  });
+
+  it('keeps a lit crystal bright when the calorimeter is dimmed, but dims its unlit state', () => {
+    const crystal = addCrystal(sceneManager);
+    const unlit = crystal.material as MeshLambertMaterial;
+    sceneManager.lightCrystal(crystal, { edep: 20, time: 0, fraction: 1 });
+    const litOpacity = (crystal.material as MeshLambertMaterial).opacity;
+
+    sceneManager.setGeometryOpacityFactor('CrystalShell', 0.2);
+
+    expect((crystal.material as MeshLambertMaterial).opacity).toBe(litOpacity);
+    expect(unlit.opacity).toBeCloseTo(0.06);
+  });
+
+  it('leaves hit time series free of truth-overlay objects', () => {
+    const hits = new Group();
+    hits.name = 'RNTupleTracker';
+    const hit = new Group();
+    hit.userData['time'] = 5;
+    hits.add(hit);
+    const truth = new Group();
+    truth.userData['excludeFromTimeSeries'] = true;
+    const vertex = new Group();
+    vertex.userData['time'] = 8;
+    truth.add(vertex);
+    const eventGroup = new Group();
+    eventGroup.add(hits, truth);
+    sceneManager.addEventDataGroup(eventGroup);
+
+    expect(sceneManager.getEventDataTimeSeries()).toEqual([{ time: 5, pdgid: undefined }]);
   });
 });

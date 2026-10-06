@@ -10,6 +10,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { HEAT_STOPS } from 'phoenix-event-display';
 
 export interface GeometryVisibilityOption {
   name: string;
@@ -36,6 +37,17 @@ export interface SpeciesCount {
   visible: number;
   total: number;
 }
+
+/** Energy range of the calorimeter crystals lit in the current event, for the heat-scale legend. */
+export interface CaloSummary {
+  crystals: number;
+  minEdep: number;
+  maxEdep: number;
+  totalEdep: number;
+}
+
+/** CSS gradient matching the library's crystal heat scale exactly. */
+const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(([t, hex]) => `${hex} ${t * 100}%`).join(', ')})`;
 
 /**
  * A minimal overlay toolbar for the event display: reset the camera, toggle
@@ -80,6 +92,8 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() playbackSpeedMultiplier = 1;
   /** Name of the currently-focused detector part ('Atar'/'Tracker'/'Calorimeter'/'HaloMonitor'), or null - drives the active-button highlight. */
   @Input() focusedPart: string | null = null;
+  @Input() caloSummary: CaloSummary | null = null;
+  @Input() bloomEnabled = true;
   /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
   @Input() atarExploded = false;
   /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
@@ -106,6 +120,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() atarExplodedChanged = new EventEmitter<boolean>();
   @Output() atarHighlightedLayerChanged = new EventEmitter<number | null>();
   @Output() atarProjectionToggled = new EventEmitter<void>();
+  @Output() bloomToggled = new EventEmitter<boolean>();
+
+  readonly heatGradient = HEAT_GRADIENT;
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
@@ -151,6 +168,10 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onAtarHighlightedLayerReset(): void {
     this.atarHighlightedLayerChanged.emit(null);
+  }
+
+  onBloomChange(event: Event): void {
+    this.bloomToggled.emit((event.target as HTMLInputElement).checked);
   }
 
   onAtarProjectionToggled(): void {

@@ -263,6 +263,8 @@ export function buildTruthCollection(
   // The beam primary starts 500 mm upstream at the gun - keep that from
   // dragging the camera framing away from the detector.
   group.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
+  // Time-tagged so the scrubber reveals it, but not detector hits.
+  group.userData['excludeFromTimeSeries'] = true;
 
   const primary = init[0];
   if (primary) {
@@ -334,6 +336,7 @@ export function buildTrajectoryCollection(
   const group = new Group();
   group.name = TRAJECTORY_COLLECTION;
   group.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
+  group.userData['excludeFromTimeSeries'] = true;
   const soft = new Group();
   soft.name = SOFT_SECONDARIES_GROUP;
   soft.visible = false;

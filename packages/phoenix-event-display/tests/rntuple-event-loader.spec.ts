@@ -472,6 +472,34 @@ describe('RntupleEventLoader', () => {
     truthCalls.forEach(([, , args]) => expect(args.firstentry).toBeUndefined());
   });
 
+  it('sums calo energy per crystal and lights each crystal once, with its earliest time and a log-scale fraction', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const { Mesh, Vector3 } = jest.requireActual('three');
+    // Only crystal 300010 is in the index; shower 2's caloID (300011) isn't,
+    // so it falls back to the nearest centroid - the same crystal. Its
+    // energy must add to the first shower's, not overwrite it.
+    const crystal = { volumeId: 300010, centroid: new Vector3(5, 10, 0), mesh: new Mesh() };
+    loader.setCrystalIndex([crystal]);
+    const calls: Array<[unknown, { edep: number; time: number; fraction: number }]> = [];
+    loader.setCrystalHighlightCallback((c, energy) => calls.push([c, energy]));
+
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe(crystal);
+    expect(calls[0][1].edep).toBeCloseTo(0.51 + 34.5);
+    expect(calls[0][1].time).toBe(0.05);
+    expect(calls[0][1].fraction).toBeCloseTo(1);
+    expect(group.userData['caloCrystals']).toEqual([expect.objectContaining({ caloID: 300010 })]);
+
+    // Shower markers scale with energy: the 34.5 MeV positron's is bigger.
+    const [gamma, positron] = group.children.find((c) => c.name === 'RNTupleCalo')!.children as any[];
+    gamma.geometry.computeBoundingSphere();
+    positron.geometry.computeBoundingSphere();
+    expect(positron.geometry.boundingSphere.radius).toBeGreaterThan(gamma.geometry.boundingSphere.radius);
+  });
+
   it('handles events with no upstream field gracefully', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);

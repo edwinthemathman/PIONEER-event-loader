@@ -14,6 +14,7 @@ import { ColorManager } from '../managers/color-manager';
 import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
+import { energyFraction } from '../helpers/heat-color';
 import {
   PIMCInfo,
   PIMCInit,
@@ -160,8 +161,18 @@ interface PIMCCaloRaw {
 
 // Calo showers are rendered as point markers (buildHit()), not lines - a
 // value tuned to be visible without swamping the tracker/atar geometry it
-// sits alongside.
+// sits alongside. Scaled by √(E/Emax), clamped, when Edep is present.
 const CALO_HIT_SIZE = 4;
+
+/** Total energy one event deposited in one crystal, summed over every (track, crystal) calo entry. */
+export interface CrystalEnergy {
+  caloID: number;
+  edep: number;
+  /** Earliest shower time in this crystal (ns) - when it lights up in playback. */
+  time: number;
+  /** edep on a log scale relative to the event's hottest crystal, 0-1 (see energyFraction()). */
+  fraction: number;
+}
 
 /**
  * MC-truth upstream detector hit (DTAR + halo monitor, subset of PIONEER's
@@ -269,7 +280,7 @@ export class RntupleEventLoader extends EventDataLoader {
   private readonly truthCaches = new WeakMap<object, Promise<TruthCache>>();
   private atarRenderMode: 'raw' | 'track' = 'raw';
   private crystalIndex: CrystalInfo[] = [];
-  private crystalHighlightCallback?: (crystalName: string, color: Color) => void;
+  private crystalHighlightCallback?: (crystal: CrystalInfo, energy: CrystalEnergy) => void;
 
   /** Opens a .root file from a URL, a browser File, or an in-memory ArrayBuffer. */
   async openRootFile(source: string | File | ArrayBuffer): Promise<RootFile> {
@@ -290,8 +301,8 @@ export class RntupleEventLoader extends EventDataLoader {
     this.crystalIndex = crystals;
   }
 
-  /** Sets a callback to be called when a crystal should be highlighted. */
-  setCrystalHighlightCallback(callback: (crystalName: string, color: Color) => void): void {
+  /** Sets the callback that lights up each crystal a shower deposited energy in (called once per crystal per event). */
+  setCrystalHighlightCallback(callback: (crystal: CrystalInfo, energy: CrystalEnergy) => void): void {
     this.crystalHighlightCallback = callback;
   }
 
@@ -619,6 +630,11 @@ export class RntupleEventLoader extends EventDataLoader {
       collectionGroup.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
+      const maxShowerEdep = Math.max(...(caloRaw.Edep ?? []), 1e-9);
+      // A crystal typically has ~2 entries per event (one per particle
+      // entering it, new entries after 2 ns gaps), so energy is summed per
+      // crystal before lighting anything.
+      const crystalEnergies = new Map<CrystalInfo, { caloID: number; edep: number; time: number }>();
 
       for (let i = 0; i < caloShowerCount; i++) {
         const r = caloRaw.av_rad[i];
@@ -631,8 +647,12 @@ export class RntupleEventLoader extends EventDataLoader {
         );
         const time = caloRaw.av_time[i];
         const pdgid = caloRaw.pdgid[i];
+        const edep = caloRaw.Edep?.[i];
         const color = colorForPdgId(pdgid, fallbackColor);
-        const hit = buildHit(position, color, CALO_HIT_SIZE);
+        // Kept modest: the lit crystal behind the centroid is the main energy readout.
+        const size =
+          edep === undefined ? CALO_HIT_SIZE : CALO_HIT_SIZE * Math.max(0.4, Math.min(1.5, 1.5 * Math.sqrt(edep / maxShowerEdep)));
+        const hit = buildHit(position, color, size);
         hit.userData['time'] = time;
         hit.userData['pdgid'] = pdgid;
         if (caloRaw.trackid?.[i] !== undefined) {
@@ -646,19 +666,19 @@ export class RntupleEventLoader extends EventDataLoader {
         }
         collectionGroup.add(hit);
 
-        // Try to match and highlight the crystal this shower hit
-        if (this.crystalIndex.length > 0 && this.crystalHighlightCallback) {
-          let crystalName: string | null = null;
-          // Try direct caloID match first if available
-          if (caloRaw.caloID && caloRaw.caloID[i] !== undefined) {
-            crystalName = matchCrystalByIndex(caloRaw.caloID[i], this.crystalIndex);
-          }
-          // Fall back to geometric nearest-neighbor matching
-          if (!crystalName) {
-            crystalName = matchCrystal(position, this.crystalIndex);
-          }
-          if (crystalName) {
-            this.crystalHighlightCallback(crystalName, color);
+        // Match the crystal this shower hit: by caloID (exact), falling back
+        // to the nearest crystal centroid for files without caloID.
+        if (this.crystalIndex.length > 0) {
+          const caloID = caloRaw.caloID?.[i];
+          const crystal =
+            (caloID !== undefined ? matchCrystalByIndex(caloID, this.crystalIndex) : null) ??
+            matchCrystal(position, this.crystalIndex);
+          if (crystal) {
+            const firstTime = caloRaw.time?.[i] ?? time;
+            const entry = crystalEnergies.get(crystal) ?? { caloID: crystal.volumeId, edep: 0, time: Infinity };
+            entry.edep += edep ?? 0;
+            entry.time = Math.min(entry.time, firstTime);
+            crystalEnergies.set(crystal, entry);
           }
         }
 
@@ -670,6 +690,15 @@ export class RntupleEventLoader extends EventDataLoader {
 
       collectionGroup.userData['timeRange'] = { min: collectionMinTime, max: collectionMaxTime };
       eventGroup.add(collectionGroup);
+
+      const maxCrystalEdep = Math.max(...[...crystalEnergies.values()].map((c) => c.edep), 0);
+      const crystals: CrystalEnergy[] = [];
+      for (const [crystal, sum] of crystalEnergies) {
+        const energy: CrystalEnergy = { ...sum, fraction: energyFraction(sum.edep, maxCrystalEdep) };
+        crystals.push(energy);
+        this.crystalHighlightCallback?.(crystal, energy);
+      }
+      eventGroup.userData['caloCrystals'] = crystals.sort((a, b) => b.edep - a.edep);
     }
 
     // Render upstream detectors (DTAR + halo monitor) - split by detector ID
