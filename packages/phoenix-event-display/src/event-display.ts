@@ -3,7 +3,7 @@ import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
 import { SelectionManager, HoverCallback, SelectionCallback } from './managers/selection-manager';
-import type { ParticleInfo } from './loaders/truth';
+import type { EventTruth, ParticleInfo } from './loaders/truth';
 import { ColorManager } from './managers/color-manager';
 import { ImportManager } from './managers/import-manager';
 import { LoadingManager } from './managers/loading-manager';
@@ -71,6 +71,8 @@ export class EventDisplay {
   // ImportManager under each AtarLayer{n}.
   private atarStripPlanes: Group[] = [];
   private highlightedAtarLayer: number | null = null;
+  private readonly collectionVisibility = new Map<string, boolean>();
+  private showAllTrajectories = false;
   private followedTrackId: number | null = null;
   // Stronger than DIM_OPACITY_FACTOR: following one particle is about
   // isolating its path from everything else in the event.
@@ -212,6 +214,7 @@ export class EventDisplay {
     this.atarStrips = accumulateStripHits((group.userData['atarStripHits'] as StripHitInput[] | undefined) ?? []);
     this.eventTimeCutoff = null;
     this.followedTrackId = null;
+    this.applyCollectionVisibility();
     this.applyEventDataEmphasis();
     this.paintAtarStrips();
     // Refit the camera to include the newly loaded event data - without
@@ -461,6 +464,49 @@ export class EventDisplay {
 
   getFollowedTrack(): number | null {
     return this.followedTrackId;
+  }
+
+  /** Event-level MC truth for the current event (type flags, decay chain, positron stop) - null for non-RNTuple data. */
+  getEventTruth(): EventTruth | null {
+    return (this.currentEventGroup()?.userData['truth'] as EventTruth | undefined) ?? null;
+  }
+
+  /**
+   * Shows or hides one event-data collection (e.g. 'RNTupleTruth',
+   * 'RNTupleTrajectories'). Remembered across events, since each event
+   * builds a fresh group.
+   */
+  setCollectionVisible(name: string, visible: boolean): void {
+    this.collectionVisibility.set(name, visible);
+    this.applyCollectionVisibility();
+  }
+
+  /** Whether the current event has a given collection (e.g. trajectories only exist in SaveTrack files). */
+  hasCollection(name: string): boolean {
+    return !!this.currentEventGroup()?.getObjectByName(name);
+  }
+
+  /** Reveals the soft (<1 MeV) e⁻/γ shower trajectories normally hidden to keep the decay chain readable. */
+  setShowAllTrajectories(show: boolean): void {
+    this.showAllTrajectories = show;
+    this.applyCollectionVisibility();
+  }
+
+  private applyCollectionVisibility(): void {
+    const group = this.currentEventGroup();
+    if (!group) {
+      return;
+    }
+    for (const [name, visible] of this.collectionVisibility) {
+      const collection = group.getObjectByName(name);
+      if (collection) {
+        collection.visible = visible;
+      }
+    }
+    const soft = group.getObjectByName('SoftSecondaries');
+    if (soft) {
+      soft.visible = this.showAllTrajectories;
+    }
   }
 
   /** Identity and provenance of one particle in the current event (from the loader's truth index). */

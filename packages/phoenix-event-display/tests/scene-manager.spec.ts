@@ -227,3 +227,27 @@ describe('SceneManager.setEventDataOpacityByPredicate', () => {
     expect((geometryMesh.material as MeshBasicMaterial).opacity).toBeCloseTo(1);
   });
 });
+
+describe('SceneManager trajectory time clipping', () => {
+  it('grows a trajectory step by step with the time cutoff instead of popping it in whole', () => {
+    const sceneManager = new SceneManager();
+    const geometry = new BufferGeometry();
+    const line = new Line(geometry, new LineDashedMaterial());
+    line.userData['time'] = 1;
+    line.userData['stepTimes'] = new Float32Array([1, 2, 3, 4]);
+    const group = new Group();
+    group.add(line);
+    sceneManager.addEventDataGroup(group);
+
+    sceneManager.setEventDataTimeCutoff(2.5);
+    expect(geometry.drawRange.count).toBe(2);
+    expect(line.visible).toBe(true);
+
+    sceneManager.setEventDataTimeCutoff(1.5);
+    expect(line.visible).toBe(false); // a single point isn't a line yet
+
+    sceneManager.setEventDataTimeCutoff(null);
+    expect(geometry.drawRange.count).toBe(4);
+    expect(line.visible).toBe(true);
+  });
+});

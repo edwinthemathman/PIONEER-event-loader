@@ -472,3 +472,22 @@ place. Newest entries go at the bottom.
     pixel, so when the exact ray misses, the nearest event-data object
     within 8 px is picked.
   - The line pick threshold dropped from three's default 1 mm to 0.3 mm.
+
+### 2026-10-05: Event badge, decay chapters, growing trajectories (Phase 5)
+- **Event badge:** the toolbar shows each event's decay chain from `decay`,
+  e.g. "π⁺ → μ⁺ (8.5 ns) → e⁺ (2043 ns)", plus its decoded `PIEventType`
+  flags (e.g. Pidar · Pitar · Mudar · Mutar).
+- **Decay chapters:** each decay time is a tick on the scrubber histogram,
+  with a jump button ("π⁺ decay", "μ⁺ decay", "All") that sets the cutoff to
+  that decay. A chapter shows the mother's whole life, the way the reference
+  notebook splits events at decay times.
+- **Trajectories grow during playback:** `setEventDataTimeCutoff()` sets each
+  trajectory's draw range from its per-step `stepTimes`, instead of popping
+  the whole line in at its start time.
+- **Overlay toggles:** "Truth", plus "Trajectories" and "All secondaries" (the
+  hidden soft e⁻/γ shower tracks) when the file has trajectories. These are
+  remembered across events.
+- **Dev note:** the long-running shared `ng serve` on :4200 had stopped
+  picking up changes. If the app looks stale, start a fresh server
+  (`npx ng serve --port 4300` in `packages/phoenix-ng`) rather than trusting
+  an old one.

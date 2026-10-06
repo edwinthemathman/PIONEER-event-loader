@@ -328,6 +328,39 @@ describe('EventDisplay', () => {
     });
   });
 
+  describe('setCollectionVisible() / setShowAllTrajectories()', () => {
+    class TruthLoader extends FakeEventLoader {
+      buildEventData(rawSource: unknown, eventKey: string, colorManager: ColorManager): Group {
+        const group = super.buildEventData(rawSource, eventKey, colorManager);
+        const truth = new Group();
+        truth.name = 'RNTupleTruth';
+        const trajectories = new Group();
+        trajectories.name = 'RNTupleTrajectories';
+        const soft = new Group();
+        soft.name = 'SoftSecondaries';
+        soft.visible = false;
+        trajectories.add(soft);
+        group.add(truth, trajectories);
+        return group;
+      }
+    }
+
+    it('remembers overlay visibility across events, since each event builds fresh groups', async () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      await eventDisplay.loadEvent({}, '1/1', new TruthLoader());
+      eventDisplay.setCollectionVisible('RNTupleTruth', false);
+      eventDisplay.setShowAllTrajectories(true);
+
+      eventDisplay.clearEvent();
+      const next = await eventDisplay.loadEvent({}, '1/1', new TruthLoader());
+
+      expect(next.getObjectByName('RNTupleTruth')!.visible).toBe(false);
+      expect(next.getObjectByName('SoftSecondaries')!.visible).toBe(true);
+      expect(eventDisplay.hasCollection('RNTupleTrajectories')).toBe(true);
+      expect(eventDisplay.hasCollection('NoSuchCollection')).toBe(false);
+    });
+  });
+
   describe('setFollowedTrack() (particle linking)', () => {
     function setUpEvent(eventDisplay: EventDisplay) {
       const layer = new Mesh(new BoxGeometry(21.2, 21.2, 0.28), new MeshLambertMaterial({ opacity: 0.15 }));

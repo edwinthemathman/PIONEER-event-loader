@@ -195,6 +195,19 @@ export class SceneManager {
       if (child.userData['time'] !== undefined) {
         child.visible = cutoff === null || child.userData['time'] <= cutoff;
       }
+      // Trajectories grow step by step instead of popping in whole.
+      const stepTimes = child.userData['stepTimes'] as Float32Array | undefined;
+      if (stepTimes && child instanceof Line) {
+        let steps = stepTimes.length;
+        if (cutoff !== null) {
+          steps = 0;
+          while (steps < stepTimes.length && stepTimes[steps] <= cutoff) {
+            steps++;
+          }
+        }
+        child.geometry.setDrawRange(0, steps);
+        child.visible = steps >= 2;
+      }
     });
     // Lit calorimeter crystals are geometry, not event data, but they
     // follow the same clock: each ignites when its shower arrives.

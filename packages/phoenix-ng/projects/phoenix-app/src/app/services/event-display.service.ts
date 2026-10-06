@@ -9,6 +9,7 @@ import {
   AtarRenderMode,
   SelectionCallback,
   ParticleInfo,
+  EventTruth,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -236,6 +237,22 @@ export class EventDisplayService {
 
   onSelect(callback: SelectionCallback): void {
     this.getEventDisplay().onSelect(callback);
+  }
+
+  getEventTruth(): EventTruth | null {
+    return this.getEventDisplay().getEventTruth();
+  }
+
+  setCollectionVisible(name: string, visible: boolean): void {
+    this.getEventDisplay().setCollectionVisible(name, visible);
+  }
+
+  hasCollection(name: string): boolean {
+    return this.getEventDisplay().hasCollection(name);
+  }
+
+  setShowAllTrajectories(show: boolean): void {
+    this.getEventDisplay().setShowAllTrajectories(show);
   }
 
   setFollowedTrack(trackID: number | null): void {

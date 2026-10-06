@@ -46,6 +46,19 @@ export interface CaloSummary {
   totalEdep: number;
 }
 
+/** The current event's MC-truth class (decoded PIMCInfo::type flags) and its decay chain, for the badge. */
+export interface EventBadge {
+  flags: string[];
+  chain: string;
+}
+
+/** A decay time marked on the time scrubber, with a jump-to button (a playback "chapter"). */
+export interface DecayMarker {
+  time: number;
+  label: string;
+  title: string;
+}
+
 /** The particle currently being followed (shift+click), shown as a dismissible chip. */
 export interface FollowedParticle {
   trackID: number;
@@ -102,6 +115,13 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() caloSummary: CaloSummary | null = null;
   @Input() bloomEnabled = true;
   @Input() followedParticle: FollowedParticle | null = null;
+  @Input() eventBadge: EventBadge | null = null;
+  @Input() decayMarkers: DecayMarker[] = [];
+  @Input() showTruth = true;
+  @Input() showTrajectories = true;
+  @Input() showAllSecondaries = false;
+  /** Only files simulated with /output/SaveTrack have trajectories - hides their toggles otherwise. */
+  @Input() hasTrajectories = false;
   /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
   @Input() atarExploded = false;
   /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
@@ -130,6 +150,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() atarProjectionToggled = new EventEmitter<void>();
   @Output() bloomToggled = new EventEmitter<boolean>();
   @Output() followCleared = new EventEmitter<void>();
+  @Output() overlayToggled = new EventEmitter<{ overlay: 'truth' | 'trajectories' | 'secondaries'; visible: boolean }>();
 
   readonly heatGradient = HEAT_GRADIENT;
 
@@ -177,6 +198,15 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onAtarHighlightedLayerReset(): void {
     this.atarHighlightedLayerChanged.emit(null);
+  }
+
+  onOverlayChange(overlay: 'truth' | 'trajectories' | 'secondaries', event: Event): void {
+    this.overlayToggled.emit({ overlay, visible: (event.target as HTMLInputElement).checked });
+  }
+
+  /** Jumps the scrubber to a decay chapter (or the whole event, for null). */
+  onChapter(time: number | null): void {
+    this.timeCutoffChanged.emit(time ?? this.timeRange!.max);
   }
 
   onBloomChange(event: Event): void {
@@ -295,6 +325,13 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
       const binFrac = (i + 0.5) / bins;
       ctx.fillStyle = binFrac <= cutoffFrac ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.18)';
       ctx.fillRect(i * barWidth + 0.5, height - barHeight, Math.max(barWidth - 1, 1), barHeight);
+    }
+
+    // Decay times as ticks, so the chapters' boundaries are visible on the scrubber.
+    ctx.fillStyle = 'rgba(255, 210, 63, 0.95)';
+    for (const marker of this.decayMarkers) {
+      const x = ((marker.time - min) / span) * width;
+      ctx.fillRect(Math.round(x) - dpr / 2, 0, Math.max(dpr, 1), height);
     }
   }
 }

@@ -157,6 +157,47 @@
     border-left: 1px solid rgba(255, 255, 255, 0.25);
   }
 
+  .event-badge {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+
+    .event-badge-chain {
+      font-weight: 600;
+      margin-right: 2px;
+    }
+
+    .event-flag {
+      padding: 1px 6px;
+      border-radius: 8px;
+      font-size: 11px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  .overlay-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .chapters {
+    display: flex;
+    gap: 3px;
+
+    button {
+      padding: 1px 6px;
+      font-size: 11px;
+      background: rgba(255, 210, 63, 0.18);
+      color: #fff;
+      border: 1px solid rgba(255, 210, 63, 0.55);
+      border-radius: 4px;
+    }
+  }
+
   .follow-chip {
     display: flex;
     align-items: center;

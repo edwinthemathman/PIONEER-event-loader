@@ -128,6 +128,29 @@
       </div>
     }
 
+    @if (eventBadge) {
+      <span class="event-badge" [title]="'Decay chain: ' + eventBadge.chain">
+        <span class="event-badge-chain">{{ eventBadge.chain }}</span>
+        @for (flag of eventBadge.flags; track flag) {
+          <span class="event-flag">{{ flag }}</span>
+        }
+      </span>
+      <label class="overlay-toggle" title="MC-truth decay tree: vertices, truth paths, daughter momenta (neutrinos dashed), positron stop">
+        <input type="checkbox" [checked]="showTruth" (change)="onOverlayChange('truth', $event)" />
+        Truth
+      </label>
+    }
+    @if (hasTrajectories) {
+      <label class="overlay-toggle" title="Full per-step Geant4 trajectories (this file was simulated with SaveTrack)">
+        <input type="checkbox" [checked]="showTrajectories" (change)="onOverlayChange('trajectories', $event)" />
+        Trajectories
+      </label>
+      <label class="overlay-toggle" title="Also show soft (<1 MeV) electron/photon shower debris">
+        <input type="checkbox" [checked]="showAllSecondaries" (change)="onOverlayChange('secondaries', $event)" />
+        All secondaries
+      </label>
+    }
+
     @if (followedParticle) {
       <span class="follow-chip" [title]="followedParticle.origin ?? ''">
         Following {{ followedParticle.label }} · TID {{ followedParticle.trackID }}
@@ -179,6 +202,14 @@
             />
           </span>
         </label>
+        @if (decayMarkers.length) {
+          <span class="chapters" role="group" aria-label="Jump to decay phase">
+            @for (marker of decayMarkers; track marker.time) {
+              <button type="button" [title]="marker.title" (click)="onChapter(marker.time)">{{ marker.label }}</button>
+            }
+            <button type="button" title="Show the whole event" (click)="onChapter(null)">All</button>
+          </span>
+        }
         @if (speciesCounts.length) {
           <span class="species-legend">
             @for (species of speciesCounts; track species.pdgid) {

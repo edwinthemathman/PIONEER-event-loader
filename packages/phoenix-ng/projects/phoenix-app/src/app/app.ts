@@ -1,6 +1,14 @@
 import { DecimalPipe } from '@angular/common';
 import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
-import { AtarRenderMode, CrystalEnergy, PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
+import {
+  AtarRenderMode,
+  CrystalEnergy,
+  EventTruth,
+  PDGID_COLORS,
+  isNeutrino,
+  particleLabel,
+  resolveHoverInfo,
+} from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
   GeometryFileOption,
@@ -9,6 +17,8 @@ import {
   SpeciesCount,
   CaloSummary,
   FollowedParticle,
+  EventBadge,
+  DecayMarker,
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
@@ -82,6 +92,31 @@ export function formatEnergy(mev: number): string {
     return `${(mev * 1e3).toPrecision(3)} keV`;
   }
   return `${(mev * 1e6).toPrecision(3)} eV`;
+}
+
+/** Visible particle at each step of the decay chain, e.g. "π⁺ → μ⁺ (8.5 ns) → e⁺ (201 ns)". */
+function describeDecayChain(truth: EventTruth): string {
+  const label = particleLabel;
+  const steps = truth.decays.map((decay) => {
+    const visible = decay.daughters.filter((d) => !isNeutrino(d.pdgid)).map((d) => label(d.pdgid));
+    return `${visible.join(' + ') || 'ν'} (${formatTime(decay.time)})`;
+  });
+  const start = truth.primary ? label(truth.primary.pdgid) : truth.decays[0] ? label(truth.decays[0].motherPdgid) : '';
+  return [start, ...steps].filter(Boolean).join(' → ');
+}
+
+function formatTime(ns: number): string {
+  return ns < 100 ? `${ns.toFixed(1)} ns` : `${ns.toFixed(0)} ns`;
+}
+
+/** One playback chapter per decay: scrubbing to its time shows the mother's whole life up to that decay. */
+function decayChapters(truth: EventTruth | null): DecayMarker[] {
+  const label = particleLabel;
+  return (truth?.decays ?? []).map((decay) => ({
+    time: decay.time,
+    label: `${label(decay.motherPdgid)} decay`,
+    title: `Show everything up to the ${label(decay.motherPdgid)} decay at ${formatTime(decay.time)}`,
+  }));
 }
 
 function summarizeCalo(crystals: CrystalEnergy[]): CaloSummary | null {
@@ -164,6 +199,12 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly caloSummary = signal<CaloSummary | null>(null);
   protected readonly bloomEnabled = signal(true);
   protected readonly followedParticle = signal<FollowedParticle | null>(null);
+  protected readonly eventBadge = signal<EventBadge | null>(null);
+  protected readonly decayMarkers = signal<DecayMarker[]>([]);
+  protected readonly showTruth = signal(true);
+  protected readonly showTrajectories = signal(true);
+  protected readonly showAllSecondaries = signal(false);
+  protected readonly hasTrajectories = signal(false);
   protected readonly atarExploded = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
   protected readonly atarLayerCount = signal(0);
@@ -190,7 +231,7 @@ export class App implements AfterViewInit, OnDestroy {
       }
       this.hoveredParticle.set({
         label: info.label,
-        particleLabel: info.pdgid !== undefined ? (PDGID_LABELS[info.pdgid] ?? String(info.pdgid)) : undefined,
+        particleLabel: info.pdgid !== undefined ? particleLabel(info.pdgid) : undefined,
         time: info.time,
         edep: info.edep === undefined ? undefined : formatEnergy(info.edep),
         trackID: info.trackID,
@@ -249,7 +290,7 @@ export class App implements AfterViewInit, OnDestroy {
     const particle = this.eventDisplayService.getParticle(trackID);
     this.followedParticle.set({
       trackID,
-      label: particle ? (PDGID_LABELS[particle.pdgid] ?? String(particle.pdgid)) : 'particle',
+      label: particle ? particleLabel(particle.pdgid) : 'particle',
       origin: particle?.origin,
     });
   }
@@ -440,6 +481,14 @@ export class App implements AfterViewInit, OnDestroy {
     this.caloSummary.set(summarizeCalo(this.eventDisplayService.getCaloCrystals()));
     // Track IDs are per event - EventDisplay already dropped the follow.
     this.followedParticle.set(null);
+    const truth = this.eventDisplayService.getEventTruth();
+    this.eventBadge.set(
+      truth && (truth.typeFlags.length > 0 || truth.decays.length > 0)
+        ? { flags: truth.typeFlags, chain: describeDecayChain(truth) }
+        : null,
+    );
+    this.decayMarkers.set(decayChapters(truth));
+    this.hasTrajectories.set(this.eventDisplayService.hasCollection('RNTupleTrajectories'));
 
     // A freshly built event's hits start at full opacity, so a layer
     // highlight chosen for the previous event must be re-applied to them.
@@ -467,6 +516,19 @@ export class App implements AfterViewInit, OnDestroy {
       this.inspectedEventData.set(await this.eventDisplayService.inspectCurrentEvent());
     } finally {
       this.inspectorLoading.set(false);
+    }
+  }
+
+  onOverlayToggled(change: { overlay: 'truth' | 'trajectories' | 'secondaries'; visible: boolean }): void {
+    if (change.overlay === 'truth') {
+      this.showTruth.set(change.visible);
+      this.eventDisplayService.setCollectionVisible('RNTupleTruth', change.visible);
+    } else if (change.overlay === 'trajectories') {
+      this.showTrajectories.set(change.visible);
+      this.eventDisplayService.setCollectionVisible('RNTupleTrajectories', change.visible);
+    } else {
+      this.showAllSecondaries.set(change.visible);
+      this.eventDisplayService.setShowAllTrajectories(change.visible);
     }
   }
 
