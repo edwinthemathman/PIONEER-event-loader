@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
-import { CrystalEnergy, PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
+import { AtarRenderMode, CrystalEnergy, PDGID_COLORS, resolveHoverInfo } from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
   GeometryFileOption,
@@ -141,7 +141,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly activityScaledPlayback = signal(false);
   protected readonly hoveredParticle = signal<HoveredParticle | null>(null);
   protected readonly hoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
-  protected readonly atarRenderMode = signal<'raw' | 'track'>('raw');
+  protected readonly atarRenderMode = signal<AtarRenderMode>('raw');
   protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
   protected readonly focusedPart = signal<string | null>(null);
@@ -166,8 +166,8 @@ export class App implements AfterViewInit, OnDestroy {
 
   async ngAfterViewInit(): Promise<void> {
     this.eventDisplayService.init('event-display');
-    this.eventDisplayService.onHover(({ object, clientX, clientY }) => {
-      const info = object ? resolveHoverInfo(object) : null;
+    this.eventDisplayService.onHover(({ object, instanceId, clientX, clientY }) => {
+      const info = object ? resolveHoverInfo(object, instanceId) : null;
       if (!info) {
         this.hoveredParticle.set(null);
         return;
@@ -256,9 +256,10 @@ export class App implements AfterViewInit, OnDestroy {
     await this.refreshInspector();
   }
 
-  onAtarRenderModeChanged(mode: 'raw' | 'track'): void {
+  async onAtarRenderModeChanged(mode: AtarRenderMode): Promise<void> {
     this.atarRenderMode.set(mode);
-    this.eventDisplayService.setAtarRenderMode(mode);
+    await this.eventDisplayService.setAtarRenderMode(mode);
+    await this.syncAfterEventLoad();
   }
 
   onCameraMoveSpeedChanged(speed: number): void {

@@ -1,9 +1,11 @@
-import { Raycaster, Vector2, Camera, Object3D, WebGLRenderer } from 'three';
+import { Raycaster, Vector2, Camera, Object3D, WebGLRenderer, Intersection, Mesh } from 'three';
 
 export type SelectionCallback = (object: Object3D | null) => void;
 
 export interface HoverEvent {
   object: Object3D | null;
+  /** Which instance was hit, when `object` is an InstancedMesh (e.g. an ATAR strip). */
+  instanceId?: number;
   clientX: number;
   clientY: number;
 }
@@ -45,7 +47,7 @@ export class SelectionManager {
   }
 
   onMouseClick(event: MouseEvent): Object3D | null {
-    const selected = this.raycastAt(event.clientX, event.clientY);
+    const selected = this.raycastAt(event.clientX, event.clientY)?.object ?? null;
     this.callbacks.forEach((callback) => callback(selected));
     return selected;
   }
@@ -58,8 +60,9 @@ export class SelectionManager {
     const { clientX, clientY } = event;
     requestAnimationFrame(() => {
       this.hoverFramePending = false;
-      const object = this.raycastAt(clientX, clientY);
-      this.hoverCallbacks.forEach((callback) => callback({ object, clientX, clientY }));
+      const hit = this.raycastAt(clientX, clientY);
+      const event: HoverEvent = { object: hit?.object ?? null, instanceId: hit?.instanceId, clientX, clientY };
+      this.hoverCallbacks.forEach((callback) => callback(event));
     });
   }
 
@@ -67,7 +70,7 @@ export class SelectionManager {
     this.hoverCallbacks.forEach((callback) => callback({ object: null, clientX: 0, clientY: 0 }));
   }
 
-  private raycastAt(clientX: number, clientY: number): Object3D | null {
+  private raycastAt(clientX: number, clientY: number): Intersection | null {
     if (!this.camera || !this.renderer) {
       return null;
     }
@@ -78,6 +81,24 @@ export class SelectionManager {
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const intersects = this.raycaster.intersectObjects(this.candidates, true);
-    return intersects.length > 0 ? intersects[0].object : null;
+    return intersects.find((hit) => isRendered(hit.object)) ?? null;
   }
+}
+
+/**
+ * three.js raycasting ignores visibility, so without this, hover/click
+ * would pick hidden geometry (e.g. the default-hidden Cabling shell, or
+ * ATAR layer volumes whose surfaces strip mode hides via material.visible).
+ */
+function isRendered(object: Object3D): boolean {
+  const material = (object as Partial<Mesh>).material;
+  if (material && !Array.isArray(material) && !material.visible) {
+    return false;
+  }
+  for (let node: Object3D | null = object; node; node = node.parent) {
+    if (!node.visible) {
+      return false;
+    }
+  }
+  return true;
 }

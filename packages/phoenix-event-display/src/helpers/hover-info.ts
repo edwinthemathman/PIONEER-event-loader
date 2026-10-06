@@ -1,4 +1,5 @@
 import { Object3D } from 'three';
+import type { StripState } from '../loaders/objects/atar-strips';
 
 /** Info to show when hovering a 3D object - see resolveHoverInfo(). */
 export interface HoverInfo {
@@ -37,7 +38,18 @@ const COLLECTION_LABELS: Record<string, string> = {
  * falls back to the object's own `name` (e.g. a geometry mesh, which carries
  * its ROOT TGeoManager volume name - see ImportManager.loadGeometryFromRoot()).
  */
-export function resolveHoverInfo(object: Object3D): HoverInfo | null {
+export function resolveHoverInfo(object: Object3D, instanceId?: number): HoverInfo | null {
+  // A hit ATAR strip (paintStripHits() keeps the instance → strip mapping).
+  if (object.userData['stripPlane'] !== undefined && instanceId !== undefined) {
+    const strip = (object.userData['strips'] as StripState[] | undefined)?.[instanceId];
+    if (strip) {
+      return {
+        label: `ATAR layer ${strip.layer} · ${strip.side} (${strip.side === 'front' ? 'x' : 'y'}) · strip ${strip.strip}`,
+        time: strip.firstTime,
+        edep: strip.edep,
+      };
+    }
+  }
   if (object.userData['pdgid'] !== undefined) {
     const collectionName = object.parent?.name ?? '';
     return {

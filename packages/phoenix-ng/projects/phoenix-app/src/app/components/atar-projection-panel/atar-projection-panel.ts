@@ -1,7 +1,14 @@
 import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild } from '@angular/core';
+import { StripSide, accumulateStripHits, stripCenter, stripEnergyFraction, stripSize, viridis } from 'phoenix-event-display';
+
+/** The axis along which a strip carries no position information (its length). */
+const OTHER_AXIS: Record<StripSide, 'x' | 'y'> = { front: 'y', back: 'x' };
 
 /** One real PIMCAtar hit record, as returned by RntupleEventLoader.inspectEvent()'s 'atar' field. */
 interface PIMCAtarHit {
+  pxlID: number;
+  trackID: number;
+  time: number;
   edep: number;
   x0: number;
   y0: number;
@@ -41,6 +48,12 @@ export class AtarProjectionPanel implements AfterViewInit, OnChanges, OnDestroy 
   @Input() atarBox: AtarBoxInfo | null = null;
   /** Reading every field of a real event is slow - see DataInspectorPanel's identical doc comment. */
   @Input() loading = false;
+  /**
+   * Draw each fired strip as its true rectangle (0.2 mm wide, 20 mm long
+   * along the unmeasured axis) instead of step midpoints - the reference
+   * notebook's view. Matches the 3D "Real strips" ATAR mode.
+   */
+  @Input() stripMode = false;
 
   @ViewChild('canvasZX') canvasZX?: ElementRef<HTMLCanvasElement>;
   @ViewChild('canvasZY') canvasZY?: ElementRef<HTMLCanvasElement>;
@@ -130,6 +143,10 @@ export class AtarProjectionPanel implements AfterViewInit, OnChanges, OnDestroy 
     if (hits.length === 0) {
       return;
     }
+    if (this.stripMode) {
+      this.drawStrips(ctx, hits, axisA, axisB, toPx);
+      return;
+    }
 
     const maxEdep = Math.max(...hits.map((h) => h.edep), 1e-9);
     const BASE_MARKER_PX = 2.5 * dpr;
@@ -142,6 +159,38 @@ export class AtarProjectionPanel implements AfterViewInit, OnChanges, OnDestroy 
       ctx.arc(px, py, BASE_MARKER_PX * weight, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  /**
+   * Fired strips as true rectangles in this projection: a front strip
+   * (measures x, runs along y) is a thin bar in Z-X and X-Y but spans the
+   * full 20 mm in Z-Y, where it carries no information - exactly as in the
+   * reference notebook. Drawn translucent, so where many strips overlap, the
+   * particle's real path shows up as the dense region.
+   */
+  private drawStrips(
+    ctx: CanvasRenderingContext2D,
+    hits: PIMCAtarHit[],
+    axisA: Axis,
+    axisB: Axis,
+    toPx: (a: number, b: number) => [number, number],
+  ): void {
+    const strips = [...accumulateStripHits(hits).values()];
+    const maxEdep = Math.max(...strips.map((s) => s.edep), 1e-9);
+    // Unmeasured-axis bars first, so the informative thin bars draw on top.
+    const informative = (side: StripSide) => axisA !== OTHER_AXIS[side] && axisB !== OTHER_AXIS[side];
+    strips.sort((s1, s2) => Number(informative(s1.side)) - Number(informative(s2.side)));
+    for (const strip of strips) {
+      const center = stripCenter(strip.plane, strip.strip);
+      const size = stripSize(strip.side);
+      const [ax0, by0] = toPx(center[axisA] - size[axisA] / 2, center[axisB] - size[axisB] / 2);
+      const [ax1, by1] = toPx(center[axisA] + size[axisA] / 2, center[axisB] + size[axisB] / 2);
+      const color = viridis(stripEnergyFraction(strip.edep, maxEdep));
+      ctx.globalAlpha = informative(strip.side) ? 0.85 : 0.12;
+      ctx.fillStyle = `#${color.getHexString()}`;
+      ctx.fillRect(Math.min(ax0, ax1), Math.min(by0, by1), Math.max(1, Math.abs(ax1 - ax0)), Math.max(1, Math.abs(by1 - by0)));
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** Hand-rolled dark-blue -> yellow -> red gradient keyed by relative edep (0-1) - no charting library in this repo. */

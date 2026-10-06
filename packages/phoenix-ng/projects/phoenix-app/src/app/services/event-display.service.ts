@@ -6,6 +6,7 @@ import {
   isRNTupleFile,
   HoverCallback,
   CrystalEnergy,
+  AtarRenderMode,
 } from 'phoenix-event-display';
 
 /** One entry in assets/config/root-geometries.json. */
@@ -183,11 +184,13 @@ export class EventDisplayService {
     this.getEventDisplay().clearPartFocus(allGeometryGroupNames);
   }
 
-  setAtarRenderMode(mode: 'raw' | 'track'): void {
+  /** Switches ATAR rendering and rebuilds the current event so the change shows immediately. */
+  async setAtarRenderMode(mode: AtarRenderMode): Promise<void> {
     this.getEventDisplay().setAtarRenderMode(mode);
+    await this.loadRntupleEvent(this.currentEventIndex);
   }
 
-  getAtarRenderMode(): 'raw' | 'track' {
+  getAtarRenderMode(): AtarRenderMode {
     return this.getEventDisplay().getAtarRenderMode();
   }
 

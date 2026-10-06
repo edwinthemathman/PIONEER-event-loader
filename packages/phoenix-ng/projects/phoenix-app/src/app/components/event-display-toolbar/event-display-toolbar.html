@@ -19,7 +19,7 @@
         [value]="cameraMoveSpeed"
         (change)="onCameraMoveSpeedChange($event)"
       />
-      <span>{{ cameraMoveSpeed }}</span>
+      <span>{{ cameraMoveSpeed | number: '1.0-0' }}</span>
     </label>
   </div>
 
@@ -76,6 +76,7 @@
         <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
           <option value="raw">Raw hits</option>
           <option value="track">Inferred tracks</option>
+          <option value="strips">Real strips (48 planes × 100)</option>
         </select>
       </label>
 

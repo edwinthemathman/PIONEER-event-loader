@@ -164,6 +164,9 @@ interface PIMCCaloRaw {
 // sits alongside. Scaled by √(E/Emax), clamped, when Edep is present.
 const CALO_HIT_SIZE = 4;
 
+/** How ATAR hits are drawn: raw Geant4 steps, inferred per-track paths, or the real strips they fired. */
+export type AtarRenderMode = 'raw' | 'track' | 'strips';
+
 /** Total energy one event deposited in one crystal, summed over every (track, crystal) calo entry. */
 export interface CrystalEnergy {
   caloID: number;
@@ -278,7 +281,7 @@ export class RntupleEventLoader extends EventDataLoader {
   /** Full PIMCInfo per entry, captured by getEventList()'s existing info pass. */
   private infoByEntry: PIMCInfo[] = [];
   private readonly truthCaches = new WeakMap<object, Promise<TruthCache>>();
-  private atarRenderMode: 'raw' | 'track' = 'raw';
+  private atarRenderMode: AtarRenderMode = 'raw';
   private crystalIndex: CrystalInfo[] = [];
   private crystalHighlightCallback?: (crystal: CrystalInfo, energy: CrystalEnergy) => void;
 
@@ -287,12 +290,12 @@ export class RntupleEventLoader extends EventDataLoader {
     return (await openFile(source as string)) as unknown as RootFile;
   }
 
-  /** Sets the rendering mode for ATAR hits (raw line segments or inferred tracks). */
-  setAtarRenderMode(mode: 'raw' | 'track'): void {
+  /** Sets the rendering mode for ATAR hits (raw step segments, inferred tracks, or real strips). */
+  setAtarRenderMode(mode: AtarRenderMode): void {
     this.atarRenderMode = mode;
   }
 
-  getAtarRenderMode(): 'raw' | 'track' {
+  getAtarRenderMode(): AtarRenderMode {
     return this.atarRenderMode;
   }
 
@@ -602,12 +605,18 @@ export class RntupleEventLoader extends EventDataLoader {
     // either raw or track mode, depending on the current render mode.
     addCollection('RNTupleTracker', trackerHits);
 
-    if (this.atarRenderMode === 'raw') {
+    if (this.atarRenderMode === 'raw' || this.atarRenderMode === 'strips') {
       // Raw mode: show individual hit line segments, with size scaled by edep
       const maxAtarEdep = Math.max(...atarHits.map((h) => h.edep), 1e-9);
       addCollection('RNTupleAtar', atarHits, (hit) =>
         ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(hit.edep! / maxAtarEdep))),
       );
+      // Strips mode draws the real strips instead (EventDisplay paints them
+      // from atarStripHits below), but the step collection stays built -
+      // hidden - so ATAR focus, time ranges and linking keep working.
+      if (this.atarRenderMode === 'strips') {
+        eventGroup.getObjectByName('RNTupleAtar')!.visible = false;
+      }
     } else {
       // Track mode: group by trackID and build dashed inferred tracks
       buildAtarTrackModeCollection(atarHits, 'RNTupleAtar');
@@ -783,6 +792,13 @@ export class RntupleEventLoader extends EventDataLoader {
     const atarTrackIds = new Set(atarHits.map((h) => h.trackID));
     const haloOnlyTrackIds = new Set([...haloTrackIds].filter((id) => !atarTrackIds.has(id)));
     eventGroup.userData['haloTrackIds'] = haloOnlyTrackIds;
+    // Per-step strip data for the strip view (EventDisplay.paintAtarStrips()).
+    eventGroup.userData['atarStripHits'] = atarHits.map((h) => ({
+      pxlID: h.pxlID,
+      edep: h.edep,
+      time: h.time,
+      trackID: h.trackID,
+    }));
 
     return eventGroup;
   }

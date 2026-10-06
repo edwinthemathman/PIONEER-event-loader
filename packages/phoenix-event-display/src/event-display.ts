@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, LineDashedMaterial } from 'three';
+import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, LineDashedMaterial, Mesh, Material } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -11,7 +11,14 @@ import { UrlOptionsManager } from './managers/url-options-manager';
 import { EventDataLoader } from './loaders/event-data-loader';
 import { expandBoxExcludingFlagged, EXCLUDE_FROM_CAMERA_FIT } from './helpers/bounding-box';
 import { buildCrystalIndex, CrystalInfo } from './helpers/crystal-matcher';
-import type { CrystalEnergy } from './loaders/rntuple-event-loader';
+import type { AtarRenderMode, CrystalEnergy } from './loaders/rntuple-event-loader';
+import {
+  STRIP_PLANE_PREFIX,
+  StripHitInput,
+  StripState,
+  accumulateStripHits,
+  paintStripHits,
+} from './loaders/objects/atar-strips';
 
 export type EventDataFormat = 'json' | 'root';
 
@@ -46,7 +53,13 @@ export class EventDisplay {
 
   private container?: HTMLElement;
   private animationHandle?: number;
-  private atarRenderMode: 'raw' | 'track' = 'raw';
+  private atarRenderMode: AtarRenderMode = 'raw';
+  // Strip view state: per-strip totals for the current event, re-painted on
+  // every time-cutoff change. The planes themselves are geometry, built by
+  // ImportManager under each AtarLayer{n}.
+  private atarStripPlanes: Group[] = [];
+  private atarStrips = new Map<number, StripState>();
+  private eventTimeCutoff: number | null = null;
 
   // LOD state for ATAR multi-scale zoom
   private atarBox?: Box3;
@@ -177,6 +190,9 @@ export class EventDisplay {
     this.registerCollections(group);
     this.sceneManager.addEventDataGroup(group);
     this.stateManager.setEventData(eventKey);
+    this.atarStrips = accumulateStripHits((group.userData['atarStripHits'] as StripHitInput[] | undefined) ?? []);
+    this.eventTimeCutoff = null;
+    this.paintAtarStrips();
     // Refit the camera to include the newly loaded event data - without
     // this, event data at a different scale/position than wherever the
     // camera was last pointed (e.g. a freshly uploaded file) would be added
@@ -220,6 +236,9 @@ export class EventDisplay {
 
     // Cache ATAR bounding box for LOD updates
     this.cacheAtarBoundingBox();
+    this.atarStripPlanes = this.findAtarStripPlanes();
+    this.applyAtarStripVisibility();
+    this.paintAtarStrips();
 
     // Refit the camera to the new geometry's bounding box - without this,
     // a differently-sized detector could load off-screen from wherever the
@@ -240,6 +259,8 @@ export class EventDisplay {
     this.sceneManager.resetLitCrystals();
     this.sceneManager.clearEventData();
     this.stateManager.clear();
+    this.atarStrips = new Map();
+    this.paintAtarStrips();
   }
 
   /** Reframes the camera on everything currently loaded (falls back to the hardcoded default if nothing is). */
@@ -255,6 +276,8 @@ export class EventDisplay {
   /** Scrubs event data chronologically - see SceneManager.setEventDataTimeCutoff(). */
   setEventDataTimeCutoff(cutoff: number | null): void {
     this.sceneManager.setEventDataTimeCutoff(cutoff);
+    this.eventTimeCutoff = cutoff;
+    this.paintAtarStrips();
   }
 
   /** See SceneManager.getEventDataTimeSeries(). */
@@ -432,13 +455,63 @@ export class EventDisplay {
     };
   }
 
-  /** Sets the ATAR rendering mode to either raw hit segments or inferred tracks. */
-  setAtarRenderMode(mode: 'raw' | 'track'): void {
+  /**
+   * Sets how ATAR hits are drawn - raw Geant4 steps, inferred per-track
+   * paths, or the real strips they fired. Raw/track take effect on the next
+   * loaded event (the loader builds them); strip visibility applies now.
+   */
+  setAtarRenderMode(mode: AtarRenderMode): void {
     this.atarRenderMode = mode;
+    this.applyAtarStripVisibility();
   }
 
-  getAtarRenderMode(): 'raw' | 'track' {
+  getAtarRenderMode(): AtarRenderMode {
     return this.atarRenderMode;
+  }
+
+  /** Whether the loaded geometry has the real strip-level ATAR (only the baseline layout does). */
+  hasAtarStrips(): boolean {
+    return this.atarStripPlanes.length > 0;
+  }
+
+  /** Per-strip energy totals for the current event (for UI/panels), keyed by pxlID. */
+  getAtarStrips(): Map<number, StripState> {
+    return this.atarStrips;
+  }
+
+  private findAtarStripPlanes(): Group[] {
+    const planes: Group[] = [];
+    this.sceneManager.getGeometryGroup().traverse((node) => {
+      if (node instanceof Group && node.name.startsWith(STRIP_PLANE_PREFIX)) {
+        planes.push(node);
+      }
+    });
+    return planes.sort((a, b) => a.userData['plane'] - b.userData['plane']);
+  }
+
+  private applyAtarStripVisibility(): void {
+    const strips = this.atarRenderMode === 'strips';
+    this.atarStripPlanes.forEach((plane) => (plane.visible = strips));
+    // The 24 jsroot-built layer volumes stack into a near-opaque block that
+    // buries the fired strips, and in strip mode the real strips *are* the
+    // sensors - so hide the volumes' own surfaces. This uses
+    // material.visible, not Object3D.visible: the strip planes are their
+    // children and must stay visible.
+    this.sceneManager.findObjectByName('AtarDetailed')?.traverse((node) => {
+      if (!(node instanceof Mesh) || node.parent?.name.startsWith(STRIP_PLANE_PREFIX)) {
+        return;
+      }
+      const material = node.material as Material;
+      material.visible = !strips;
+    });
+    const steps = this.sceneManager.getEventDataGroup().getObjectByName('RNTupleAtar');
+    if (steps) {
+      steps.visible = !strips;
+    }
+  }
+
+  private paintAtarStrips(): void {
+    paintStripHits(this.atarStripPlanes, this.atarStrips, this.eventTimeCutoff);
   }
 
   /** Caches the ATAR geometry's bounding box for use by LOD distance checks. */
@@ -540,8 +613,9 @@ export class EventDisplay {
       return;
     }
 
-    // Close: show detailed, hide proxy
-    if (distance < threshold) {
+    // Close: show detailed, hide proxy. The strip view always needs the
+    // detailed ATAR - its strip planes are children of the sandwich layers.
+    if (distance < threshold || this.atarRenderMode === 'strips') {
       atarDetailed.visible = true;
       atarProxy.visible = false;
     } else {

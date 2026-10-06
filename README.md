@@ -415,3 +415,38 @@ place. Newest entries go at the bottom.
 - **Hit time series** (histogram, species legend) now skips the truth overlay
   and trajectories via `userData.excludeFromTimeSeries`, so Phase 1's arrows
   don't inflate hit counts.
+
+### 2026-10-05: Strip-level ATAR view (Phase 3)
+- **New ATAR mode "Real strips (48 planes × 100)".** It draws the sensor strips
+  the event actually fired, instead of Geant4 step segments. The 24
+  "AtarLayer" slabs are sandwich layers; each one holds a front sensor
+  (strips along Y, measuring x) and a back sensor (rotated −90°: strips along
+  X, measuring y). That makes 48 planes × 100 strips at 0.2 mm pitch.
+- **Geometry comes from the generation files, not from jsroot.** jsroot stops
+  building at its 1000-node cap, above the 9696-node strip level, and the sim
+  file's `GeoHeader`/`AtarHeader` use `unordered_map`, which jsroot can't read.
+  The layout constants are in `loaders/objects/atar-strips.ts`:
+  - From `pioneer-workspace/baseline_geometry.json`: 100 strips, 0.2 mm wide,
+    20 mm long, 0.12 mm thick, ±0.3 mm stagger that flips with layer parity.
+  - From `g4run/baseline_geometry.gdml`: layer n at z = 0.288·n mm, sensors
+    at ∓0.0695 mm within each layer.
+- **`pxlID` is the strip's Geant4 copy number** (`PIAtarSD.cc:62`):
+  `100000 + 200·layer + 100·side + strip`, side 0 = front.
+- **Validated against real data:** all 175,854 ATAR hits in 200
+  `michel_sim.root` events fall inside the strip box their `pxlID` decodes to.
+  The formula also reproduces the reference notebook's printed strip centres.
+- **Strip rendering:**
+  - Steps are merged per strip (summed edep, earliest time; totals ≤1e-3 MeV
+    dropped, as in the notebook), colored viridis on a log scale, and they
+    light up during playback.
+  - Strip planes are parented under their `AtarLayer`, so explode and the
+    layer slider apply automatically.
+  - The jsroot layer volumes' surfaces are hidden in this mode, since they
+    otherwise bury the strips.
+  - Hovering a strip shows its layer, side, number, MeV and time.
+- **The 2D projection panel** draws true strip rectangles in strip mode.
+- **Smaller fixes along the way:**
+  - Changing ATAR mode now rebuilds the current event; it used to apply only
+    to the next one.
+  - Hover/click picking skips hidden objects. Raycasting had been reporting
+    the invisible Cabling shell.

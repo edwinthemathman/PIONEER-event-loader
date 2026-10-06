@@ -18,6 +18,7 @@ import { openFile } from 'jsroot/io';
 // @ts-ignore - see comment above
 import { build as buildRootGeometry } from 'jsroot/geom';
 import { buildAtarProxy } from '../loaders/objects/lod-proxy';
+import { ATAR_STRIP_GEOMETRY, buildAtarStripPlanes, stripCenter } from '../loaders/objects/atar-strips';
 import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
 
 /**
@@ -181,6 +182,8 @@ export class ImportManager {
         }
       });
 
+      this.attachAtarStripPlanes(atarDetailed);
+
       // Compute bounding box for the detailed geometry
       const box = new Box3();
       expandBoxExcludingFlagged(box, atarDetailed);
@@ -278,6 +281,41 @@ export class ImportManager {
     });
 
     return group;
+  }
+
+  /**
+   * Parents the 48 real strip planes (see buildAtarStripPlanes()) under
+   * their sandwich layers: planes 2n (front) and 2n+1 (back) belong to
+   * AtarLayer{n}. `attach()` keeps their global-frame placement while making
+   * them move/dim with the layer. If a layer's real z-extent doesn't
+   * contain the formula's sensor positions, this geometry's ATAR isn't the
+   * baseline layout the formula describes - strips are skipped rather than
+   * drawn in the wrong place.
+   */
+  private attachAtarStripPlanes(atarDetailed: Object3D): void {
+    const layers = new Map<number, Object3D>();
+    atarDetailed.traverse((node) => {
+      const match = /^AtarLayer(\d+)$/.exec(node.name);
+      if (match) {
+        layers.set(Number(match[1]), node);
+      }
+    });
+    if (layers.size !== ATAR_STRIP_GEOMETRY.planes / 2) {
+      return;
+    }
+    const tolerance = 0.05;
+    for (const [n, layer] of layers) {
+      const range = layer.userData['worldZRange'] as { min: number; max: number } | undefined;
+      const front = stripCenter(2 * n, 0).z;
+      const back = stripCenter(2 * n + 1, 0).z;
+      if (!range || front < range.min - tolerance || back > range.max + tolerance) {
+        console.warn(`ImportManager: AtarLayer${n} z-range doesn't match the baseline strip layout - skipping strip view`);
+        return;
+      }
+    }
+    for (const plane of buildAtarStripPlanes()) {
+      layers.get(plane.userData['plane'] >> 1)!.attach(plane);
+    }
   }
 
   /**

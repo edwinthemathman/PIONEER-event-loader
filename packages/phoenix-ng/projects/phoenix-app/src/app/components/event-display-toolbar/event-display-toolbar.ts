@@ -10,7 +10,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
-import { HEAT_STOPS } from 'phoenix-event-display';
+import { AtarRenderMode, HEAT_STOPS } from 'phoenix-event-display';
 
 export interface GeometryVisibilityOption {
   name: string;
@@ -85,7 +85,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   /** Per-species visible/total counts for the legend below the scrubber. */
   @Input() speciesCounts: SpeciesCount[] = [];
   /** Current ATAR rendering mode ('raw' or 'track'). */
-  @Input() atarRenderMode: 'raw' | 'track' = 'raw';
+  @Input() atarRenderMode: AtarRenderMode = 'raw';
   /** Camera movement speed multiplier. */
   @Input() cameraMoveSpeed = 300;
   /** Playback speed multiplier (1 = normal, 2 = 2x speed, etc). */
@@ -116,7 +116,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
-  @Output() atarRenderModeChanged = new EventEmitter<'raw' | 'track'>();
+  @Output() atarRenderModeChanged = new EventEmitter<AtarRenderMode>();
   @Output() atarExplodedChanged = new EventEmitter<boolean>();
   @Output() atarHighlightedLayerChanged = new EventEmitter<number | null>();
   @Output() atarProjectionToggled = new EventEmitter<void>();
@@ -142,7 +142,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onAtarRenderModeChange(event: Event): void {
     const select = event.target as HTMLSelectElement;
-    const mode = select.value as 'raw' | 'track';
+    const mode = select.value as AtarRenderMode;
     this.atarRenderModeChanged.emit(mode);
   }
 
