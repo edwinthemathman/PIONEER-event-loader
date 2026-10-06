@@ -360,3 +360,31 @@ place. Newest entries go at the bottom.
 - Avoid seeking with `firstentry` for these nested-collection fields. jsroot's
   `CollectionReaderItem.shift()` mis-reads nested collections after a seek
   when the previous entry's inner collection was empty.
+
+### 2026-10-05: Loader reads MC truth (Phase 1 of the sim-data build)
+- `RntupleEventLoader` now reads `init`, `decay`, the full `info`, and, when
+  present, `track`. Before this it read only the four hit fields.
+- **New `RNTupleTruth` collection** (pure builders in `loaders/truth.ts`):
+  - the primary vertex
+  - a dashed straight truth path per decaying particle (birth → decay vertex)
+  - a vertex marker per decay
+  - one momentum arrow per daughter, with neutrinos drawn dashed and grey since
+    they leave no hits
+  - the `info.positronStop` point, skipped when NaN
+- **New `RNTupleTrajectories` collection** (files with `track` only): one line
+  per Geant4 track, carrying per-step `stepTimes`. Soft (<1 MeV) e⁻/γ shower
+  debris goes in a hidden `SoftSecondaries` subgroup.
+- **Particle linking:**
+  - Every hit in every detector now carries `userData.trackID`. ATAR hits also
+    carry `pxlID`; calo hits carry `edep` and `caloID`.
+  - The event group carries a `particles` index: trackID → identity plus an
+    origin string like "from μ⁺ decay at 201 ns".
+  - The event group also carries a `truth` summary (decoded `info.type` flags,
+    the decay chain, the positron stop).
+- **`info.type` is a 64-bit `PIEventType` bitmask.** It's decoded via BigInt
+  (`helpers/event-type.ts`), since JS bitwise ops are 32-bit and the truth
+  bits sit at 48–50.
+- **The truth fields are read once per file, sequentially from entry 0**, each
+  in its own try/catch. One pass takes ≤11 ms on the 2000-event samples, with
+  zero read errors. A failure leaves truth empty but never breaks hit
+  rendering.

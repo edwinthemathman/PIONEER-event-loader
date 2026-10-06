@@ -17,10 +17,64 @@ const FAKE_ENTRIES = [
     atar: [],
   },
   {
-    info: { run: 1, event: 20 },
+    // type: Pidar (bit 5) + Mudar (bit 13) + PositronInFid (bit 50) - the
+    // last is above 32 bits, where JS bitwise operators would silently fail.
+    info: { run: 1, event: 20, type: 2 ** 50 + 2 ** 13 + 2 ** 5, hasPositronStop: true, positronStopX: 1, positronStopY: 2, positronStopZ: 3 },
+    init: [{ pdgid: 211, vtx_x: 0, vtx_y: 0, vtx_z: -500, mom_x: 0, mom_y: 0, mom_z: 65, time: 0 }],
+    // Decay times sit inside the hits' 0.05-12 ns span so the combined
+    // timeRange assertion below is unaffected.
+    decay: [
+      {
+        motherPDGID: 211,
+        motherTID: 1,
+        time: 0.2,
+        posX: 0,
+        posY: 0,
+        posZ: 0,
+        daughterPDGID: [-13, 14],
+        daughterTID: [3, 2],
+        daughterMom: [{ fCoordinates: { fX: 0, fY: 0, fZ: 29.8 } }, { fCoordinates: { fX: 0, fY: 0, fZ: -29.8 } }],
+      },
+      {
+        motherPDGID: -13,
+        motherTID: 3,
+        time: 8,
+        posX: 0.5,
+        posY: 0,
+        posZ: 0.1,
+        daughterPDGID: [-11, 12, -14],
+        daughterTID: [6, 4, 5],
+        daughterMom: [
+          { fCoordinates: { fX: 40, fY: 0, fZ: 0 } },
+          { fCoordinates: { fX: -20, fY: 5, fZ: 0 } },
+          { fCoordinates: { fX: -20, fY: -5, fZ: 0 } },
+        ],
+      },
+    ],
+    track: [
+      {
+        pdgid: -11,
+        trackID: 6,
+        parentID: 3,
+        parentProcess: 6201,
+        pre_x: 0.5,
+        pre_y: 0,
+        pre_z: 0.1,
+        pre_time: 8,
+        processID: [2002, 2002],
+        edep: [0.1, 0.1],
+        post_x: [1, 2],
+        post_y: [0, 0],
+        post_z: [0.1, 0.1],
+        post_px: [40, 39],
+        post_py: [0, 0],
+        post_pz: [0, 0],
+        postTime: [8.01, 8.02],
+      },
+    ],
     tracker: [
-      { pdgid: -11, edep: 0.2, time: 5, x0: 2, y0: 2, z0: 2, x1: 3, y1: 3, z1: 3 },
-      { pdgid: -13, edep: 0.3, time: 9, x0: 4, y0: 4, z0: 4, x1: 5, y1: 5, z1: 5 },
+      { pdgid: -11, trackID: 6, edep: 0.2, time: 5, x0: 2, y0: 2, z0: 2, x1: 3, y1: 3, z1: 3 },
+      { pdgid: -13, trackID: 3, edep: 0.3, time: 9, x0: 4, y0: 4, z0: 4, x1: 5, y1: 5, z1: 5 },
     ],
     // Earlier than any tracker hit in this event, and denser - mirrors the
     // real physics: ATAR sees the pion stop/decay first, the tracker only
@@ -41,6 +95,9 @@ const FAKE_ENTRIES = [
       av_theta: [Math.PI / 2, Math.PI / 2],
       av_phi: [0, Math.PI / 2],
       av_time: [0.05, 12],
+      caloID: [300010, 300011],
+      trackid: [17, 6],
+      Edep: [0.51, 34.5],
     },
   },
   {
@@ -98,6 +155,9 @@ jest.mock('jsroot/rntuple', () => ({
         { fieldName: 'tracker', typeName: 'ROOT::VecOps::RVec<PIMCTracker>', parentFieldId: 1 },
         { fieldName: 'atar', typeName: 'ROOT::VecOps::RVec<PIMCAtar>', parentFieldId: 2 },
         { fieldName: 'upstream', typeName: 'ROOT::VecOps::RVec<PIMCUpstream>', parentFieldId: 3 },
+        { fieldName: 'init', typeName: 'ROOT::VecOps::RVec<PIMCInit>', parentFieldId: 4 },
+        { fieldName: 'decay', typeName: 'ROOT::VecOps::RVec<PIMCDecay>', parentFieldId: 5 },
+        { fieldName: 'track', typeName: 'ROOT::VecOps::RVec<PIMCTrack>', parentFieldId: 6 },
       ],
     };
   }),
@@ -142,7 +202,9 @@ describe('RntupleEventLoader', () => {
   const fakeTuple: Record<string, unknown> = {};
   const fakeFile = {
     fKeys: [{ fName: 'sim', fClassName: 'ROOT::RNTuple', fCycle: 1 }],
-    readObject: jest.fn(async () => fakeTuple),
+    readObject: jest.fn(async (name: string) =>
+      name === 'MCRunHeader' ? { processes: [{ first: 6201, second: 'Decay' }] } : fakeTuple,
+    ),
   };
 
   it('lists real run/event keys from the info field', async () => {
@@ -242,7 +304,7 @@ describe('RntupleEventLoader', () => {
     await loader.getEventList(fakeFile);
     const data = await loader.inspectEvent(fakeFile, '1/20');
 
-    expect(data['info']).toEqual({ run: 1, event: 20 });
+    expect(data['info']).toMatchObject({ run: 1, event: 20 });
     expect(data['tracker']).toHaveLength(2);
     expect((data['tracker'] as Array<Record<string, unknown>>)[0]).toMatchObject({ pdgid: -11, edep: 0.2 });
   });
@@ -262,7 +324,7 @@ describe('RntupleEventLoader', () => {
 
     const data = await loader.inspectEvent(fakeFile, '1/20');
 
-    expect(data['info']).toEqual({ run: 1, event: 20 });
+    expect(data['info']).toMatchObject({ run: 1, event: 20 });
     expect(data['tracker']).toEqual({ __error: 'simulated jsroot RNTuple reader failure' });
 
     rntuple.rntupleProcess.mockImplementation(original);
@@ -308,6 +370,106 @@ describe('RntupleEventLoader', () => {
     // trackID 5 hit both the halo monitor and the ATAR - not a candidate.
     // trackID 7 only hit the halo monitor - a genuine "missed the target" candidate.
     expect(group.userData['haloTrackIds']).toEqual(new Set([7]));
+  });
+
+  it('tags hits in every detector with trackID (and calo/atar extras) for cross-detector linking', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    const byName = (name: string) => group.children.find((child) => child.name === name)!;
+    expect(byName('RNTupleTracker').children.map((h) => h.userData['trackID'])).toEqual([6, 3]);
+    expect(byName('RNTupleAtar').children.map((h) => h.userData['trackID'])).toEqual([1, 3]);
+    expect(byName('RNTupleAtar').children.map((h) => h.userData['pxlID'])).toEqual([100000, 100001]);
+    const calo = byName('RNTupleCalo').children;
+    expect(calo.map((h) => h.userData['trackID'])).toEqual([17, 6]);
+    expect(calo.map((h) => h.userData['edep'])).toEqual([0.51, 34.5]);
+    expect(calo.map((h) => h.userData['caloID'])).toEqual([300010, 300011]);
+
+    const upstream = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    const dtar = upstream.children.find((child) => child.name === 'RNTupleDtar')!;
+    expect(dtar.children[0].userData['trackID']).toBe(5);
+  });
+
+  it('builds the truth overlay, trajectories, particle index and event summary from init/decay/track/info', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+
+    const truthGroup = group.children.find((child) => child.name === 'RNTupleTruth')!;
+    expect(truthGroup).toBeDefined();
+    expect(truthGroup.userData[EXCLUDE_FROM_CAMERA_FIT]).toBe(true);
+    const kinds = truthGroup.children.map((c) => c.userData['truthKind']);
+    expect(kinds.filter((k) => k === 'decay vertex')).toHaveLength(2);
+    expect(kinds.filter((k) => k === 'momentum')).toHaveLength(5);
+    expect(kinds.filter((k) => k === 'positron stop')).toHaveLength(1);
+
+    const trajectories = group.children.find((child) => child.name === 'RNTupleTrajectories')!;
+    const positronTrajectory = trajectories.children.find((c) => c.userData['trackID'] === 6)!;
+    expect(positronTrajectory.userData['process']).toBe('Decay'); // via MCRunHeader.processes
+
+    const particles = group.userData['particles'] as Map<number, { origin: string }>;
+    expect(particles.get(6)!.origin).toBe('from μ⁺ decay at 8.0 ns');
+
+    expect(group.userData['truth']).toMatchObject({
+      typeFlags: ['Pidar', 'Mudar', 'PositronInFid'],
+      decays: [{ motherTID: 1, time: 0.2 }, { motherTID: 3, time: 8 }],
+      positronStop: { x: 1, y: 2, z: 3 },
+    });
+  });
+
+  it('omits truth collections for events with no truth records', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/10', new ColorManager());
+
+    expect(group.children.find((child) => child.name === 'RNTupleTruth')).toBeUndefined();
+    expect(group.children.find((child) => child.name === 'RNTupleTrajectories')).toBeUndefined();
+    expect(group.userData['truth']).toMatchObject({ typeFlags: [], decays: [], positronStop: null });
+  });
+
+  it('still renders hits when a truth field fails to read (e.g. the jsroot daughterMom reader bug)', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+
+    const rntuple = jest.requireMock('jsroot/rntuple') as { rntupleProcess: jest.Mock };
+    const original = rntuple.rntupleProcess.getMockImplementation()!;
+    rntuple.rntupleProcess.mockImplementation(async (tuple: any, selector: any, args: any) => {
+      if (selector.nameOfBranch(0) === 'decay') {
+        throw new Error('simulated CollectionReaderItem.shift() failure');
+      }
+      return original(tuple, selector, args);
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+      expect(group.children.find((child) => child.name === 'RNTupleTracker')!.children).toHaveLength(2);
+      // init still read - the primary vertex survives, decay-derived parts don't.
+      const truthGroup = group.children.find((child) => child.name === 'RNTupleTruth')!;
+      expect(truthGroup.children.map((c) => c.userData['truthKind'])).not.toContain('decay vertex');
+      expect(group.userData['truth']).toMatchObject({ decays: [] });
+    } finally {
+      rntuple.rntupleProcess.mockImplementation(original);
+      warn.mockRestore();
+    }
+  });
+
+  it('reads truth fields in one sequential pass from entry 0, never by seeking', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const rntuple = jest.requireMock('jsroot/rntuple') as { rntupleProcess: jest.Mock };
+    rntuple.rntupleProcess.mockClear();
+
+    await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+
+    const truthCalls = rntuple.rntupleProcess.mock.calls.filter(([, selector]) =>
+      ['init', 'decay', 'track'].includes(selector.nameOfBranch(0)),
+    );
+    // Cached per file: three passes total for two events, none with firstentry.
+    expect(truthCalls).toHaveLength(3);
+    truthCalls.forEach(([, , args]) => expect(args.firstentry).toBeUndefined());
   });
 
   it('handles events with no upstream field gracefully', async () => {

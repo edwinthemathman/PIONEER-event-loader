@@ -14,6 +14,17 @@ import { ColorManager } from '../managers/color-manager';
 import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
+import {
+  PIMCInfo,
+  PIMCInit,
+  PIMCDecay,
+  PIMCTrack,
+  buildParticleIndex,
+  buildTruthCollection,
+  buildTrajectoryCollection,
+  processNameMap,
+  summarizeEventTruth,
+} from './truth';
 
 interface RootFieldDescriptor {
   fieldName: string;
@@ -36,11 +47,25 @@ interface RootFile {
   readObject(nameAndCycle: string): Promise<RootRNTuple>;
 }
 
-/** MC-truth info for one event (subset of PIONEER's PIMCInfo class). */
-interface PIMCInfo {
-  run: number;
-  event: number;
+/**
+ * Per-file cache of the MC-truth fields, read once from entry 0 in
+ * sequential passes. Never seek (`firstentry`) into `decay`/`track`: jsroot
+ * 7.11.1's CollectionReaderItem.shift() mis-reads nested collections
+ * (RVec<Class{std::vector...}>) after a seek whenever the previous entry's
+ * inner collection was empty. The truth fields are tiny (1-2 decay records
+ * per event), so caching the whole file costs little.
+ */
+interface TruthCache {
+  init: PIMCInit[][];
+  decay: PIMCDecay[][];
+  /** null when the file has no `track` field (SaveTrack off) or is too large to cache. */
+  track: PIMCTrack[][] | null;
+  processNames: Map<number, string>;
 }
+
+// Trajectories run to tens of kB per event; only cache them for the small
+// purpose-made samples (michel_track_sim.root has 50).
+const MAX_TRACK_CACHE_ENTRIES = 200;
 
 /**
  * MC-truth tracker hit (subset of PIONEER's PIMCTracker class, from the
@@ -49,6 +74,8 @@ interface PIMCInfo {
  * (mm), so no detector-geometry lookup is needed to place them in the scene.
  */
 interface PIMCTracker {
+  trackerID?: number;
+  trackID?: number;
   pdgid: number;
   edep: number;
   time: number;
@@ -122,7 +149,13 @@ interface PIMCCaloRaw {
   av_theta: number[];
   av_phi: number[];
   av_time: number[];
-  caloID?: number[]; // Optional if available in the RNTuple
+  /** Crystal copy number (300000-300349) - one entry per (track, crystal). */
+  caloID?: number[];
+  trackid?: number[];
+  /** Energy deposited in this crystal by this track and its folded-in secondaries (MeV). */
+  Edep?: number[];
+  /** Time of first conversion (ns). */
+  time?: number[];
 }
 
 // Calo showers are rendered as point markers (buildHit()), not lines - a
@@ -158,6 +191,7 @@ interface PIMCUpstream {
   fPID: number;
   fVID: number;
   fTID?: number; // Track ID for ATAR cross-reference
+  fEdep?: number;
 }
 
 const DTAR_DETECTOR_ID = 99999;
@@ -185,6 +219,12 @@ export const PDGID_COLORS: Record<number, string> = {
   11: '#27f55e',
   '-11': '#ff5c8a',
   22: '#ffee55',
+  // Neutrinos never leave hits - only the truth overlay draws them, as faint
+  // grey dashed momentum arrows.
+  12: '#9aa0a6',
+  '-12': '#9aa0a6',
+  14: '#9aa0a6',
+  '-14': '#9aa0a6',
 };
 
 function colorForPdgId(pdgid: number, fallback: Color): Color {
@@ -224,6 +264,9 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  */
 export class RntupleEventLoader extends EventDataLoader {
   private readonly entryIndexByKey = new Map<string, number>();
+  /** Full PIMCInfo per entry, captured by getEventList()'s existing info pass. */
+  private infoByEntry: PIMCInfo[] = [];
+  private readonly truthCaches = new WeakMap<object, Promise<TruthCache>>();
   private atarRenderMode: 'raw' | 'track' = 'raw';
   private crystalIndex: CrystalInfo[] = [];
   private crystalHighlightCallback?: (crystalName: string, color: Color) => void;
@@ -302,16 +345,76 @@ export class RntupleEventLoader extends EventDataLoader {
 
     this.entryIndexByKey.clear();
     const keys: string[] = [];
+    const infos: PIMCInfo[] = [];
     const selector = new TSelector();
     selector.addBranch('info', 'info');
-    selector.Process = function (entry: number) {
+    selector.Process = function () {
       const info = this.tgtobj.info as PIMCInfo;
-      const key = `${info.run}/${info.event}`;
-      keys.push(key);
+      infos.push(info);
+      keys.push(`${info.run}/${info.event}`);
     };
     await rntupleProcess(tuple, selector, {});
     keys.forEach((key, entry) => this.entryIndexByKey.set(key, entry));
+    this.infoByEntry = infos;
     return keys;
+  }
+
+  /**
+   * Reads `init`, `decay` and (if present and the file is small) `track` for
+   * every entry, once per file - see TruthCache for why these are never
+   * read with a seek. Each pass is isolated in its own try/catch: a jsroot
+   * reader failure on one truth field leaves that field empty but never
+   * breaks the hit rendering, which reads separately in buildEventData().
+   */
+  private loadTruthCache(file: RootFile, tuple: RootRNTuple): Promise<TruthCache> {
+    let cached = this.truthCaches.get(file);
+    if (!cached) {
+      cached = this.readTruthCache(file, tuple);
+      this.truthCaches.set(file, cached);
+    }
+    return cached;
+  }
+
+  private async readTruthCache(file: RootFile, tuple: RootRNTuple): Promise<TruthCache> {
+    const fieldDescriptors = tuple.builder!.fieldDescriptors;
+    const topLevel = new Set(fieldDescriptors.filter((f, i) => f.parentFieldId === i).map((f) => f.fieldName));
+
+    const readAll = async <T>(field: string): Promise<T[][]> => {
+      const perEntry: T[][] = [];
+      if (!topLevel.has(field)) {
+        return perEntry;
+      }
+      const restore = RntupleEventLoader.patchAllRVecs(fieldDescriptors);
+      try {
+        const selector = new TSelector();
+        selector.addBranch(field, field);
+        selector.Process = function (entry: number) {
+          perEntry[entry] = (this.tgtobj[field] ?? []) as T[];
+        };
+        await rntupleProcess(tuple, selector, {});
+      } catch (error) {
+        console.warn(`RntupleEventLoader: couldn't read "${field}" truth field`, error);
+        return [];
+      } finally {
+        restore();
+      }
+      return perEntry;
+    };
+
+    const init = await readAll<PIMCInit>('init');
+    const decay = await readAll<PIMCDecay>('decay');
+    const entryCount = this.infoByEntry.length;
+    const track =
+      topLevel.has('track') && entryCount <= MAX_TRACK_CACHE_ENTRIES ? await readAll<PIMCTrack>('track') : null;
+
+    let processNames = new Map<number, string>();
+    try {
+      const runHeader = (await file.readObject('MCRunHeader')) as unknown as { processes?: unknown };
+      processNames = processNameMap(runHeader?.processes);
+    } catch {
+      // Older files may not carry MCRunHeader; process IDs then show as numbers.
+    }
+    return { init, decay, track, processNames };
   }
 
   async buildEventData(rawSource: unknown, eventKey: string, colorManager: ColorManager): Promise<Group> {
@@ -359,7 +462,19 @@ export class RntupleEventLoader extends EventDataLoader {
 
     const addCollection = (
       name: string,
-      hits: Array<{ pdgid: number; time: number; edep?: number; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }>,
+      hits: Array<{
+        pdgid: number;
+        time: number;
+        edep?: number;
+        trackID?: number;
+        pxlID?: number;
+        x0: number;
+        y0: number;
+        z0: number;
+        x1: number;
+        y1: number;
+        z1: number;
+      }>,
       radius?: number | ((hit: { edep?: number }) => number),
       colorOverride?: Color,
     ) => {
@@ -382,6 +497,14 @@ export class RntupleEventLoader extends EventDataLoader {
         track.userData['z'] = (hit.z0 + hit.z1) / 2;
         if (hit.edep !== undefined) {
           track.userData['edep'] = hit.edep;
+        }
+        // trackID links every hit of one particle across all detectors (hover
+        // identity, click-to-follow); pxlID is the ATAR strip's copy number.
+        if (hit.trackID !== undefined) {
+          track.userData['trackID'] = hit.trackID;
+        }
+        if (hit.pxlID !== undefined) {
+          track.userData['pxlID'] = hit.pxlID;
         }
         collectionGroup.add(track);
         collectionMinTime = Math.min(collectionMinTime, hit.time);
@@ -411,9 +534,10 @@ export class RntupleEventLoader extends EventDataLoader {
 
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
+      const maxEdepInEvent = Math.max(...atarHits.map((h) => h.edep), 1e-9);
 
       // Build one dashed line per track
-      for (const [, hits] of tracksByTrackId) {
+      for (const [trackID, hits] of tracksByTrackId) {
         const sortedHits = hits.sort((a, b) => a.time - b.time);
         const points: Vector3[] = [];
 
@@ -428,19 +552,20 @@ export class RntupleEventLoader extends EventDataLoader {
           const dashedLine = buildDashedTrack(points, color);
           dashedLine.userData['time'] = sortedHits[0].time;
           dashedLine.userData['pdgid'] = sortedHits[0].pdgid;
+          dashedLine.userData['trackID'] = trackID;
 
           // Compute midpoint for marker position
           const midpoint = points[Math.floor(points.length / 2)];
           dashedLine.userData['z'] = midpoint.z;
           // Compute total edep for size scaling
           const totalEdep = sortedHits.reduce((sum, h) => sum + h.edep, 0);
-          const maxEdepInEvent = Math.max(...atarHits.map((h) => h.edep), 1e-9);
           const markerRadius = ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(totalEdep / maxEdepInEvent)));
           const marker = buildHit(midpoint, color, markerRadius);
           marker.userData['time'] = sortedHits[0].time;
           marker.userData['pdgid'] = sortedHits[0].pdgid;
           marker.userData['edep'] = totalEdep;
           marker.userData['z'] = midpoint.z;
+          marker.userData['trackID'] = trackID;
 
           collectionGroup.add(dashedLine);
           collectionGroup.add(marker);
@@ -510,6 +635,15 @@ export class RntupleEventLoader extends EventDataLoader {
         const hit = buildHit(position, color, CALO_HIT_SIZE);
         hit.userData['time'] = time;
         hit.userData['pdgid'] = pdgid;
+        if (caloRaw.trackid?.[i] !== undefined) {
+          hit.userData['trackID'] = caloRaw.trackid[i];
+        }
+        if (caloRaw.Edep?.[i] !== undefined) {
+          hit.userData['edep'] = caloRaw.Edep[i];
+        }
+        if (caloRaw.caloID?.[i] !== undefined) {
+          hit.userData['caloID'] = caloRaw.caloID[i];
+        }
         collectionGroup.add(hit);
 
         // Try to match and highlight the crystal this shower hit
@@ -546,19 +680,22 @@ export class RntupleEventLoader extends EventDataLoader {
       // Dedicated accent colors for each upstream detector (not pdgid-based)
       const dtarColor = new Color(0xffff00); // Yellow for DTAR
       const haloColor = new Color(0xff00ff); // Magenta for halo monitor
+      const formatUpstream = (h: PIMCUpstream) => ({
+        pdgid: h.fPID,
+        time: h.fTime,
+        trackID: h.fTID,
+        edep: h.fEdep,
+        x0: h.fPos0.fCoordinates.fX,
+        y0: h.fPos0.fCoordinates.fY,
+        z0: h.fPos0.fCoordinates.fZ,
+        x1: h.fPos1.fCoordinates.fX,
+        y1: h.fPos1.fCoordinates.fY,
+        z1: h.fPos1.fCoordinates.fZ,
+      });
 
       // Render DTAR hits
       if (dtarHits.length > 0) {
-        const dtarHitsFormatted = dtarHits.map((h) => ({
-          pdgid: h.fPID,
-          time: h.fTime,
-          x0: h.fPos0.fCoordinates.fX,
-          y0: h.fPos0.fCoordinates.fY,
-          z0: h.fPos0.fCoordinates.fZ,
-          x1: h.fPos1.fCoordinates.fX,
-          y1: h.fPos1.fCoordinates.fY,
-          z1: h.fPos1.fCoordinates.fZ,
-        }));
+        const dtarHitsFormatted = dtarHits.map(formatUpstream);
         addCollection('RNTupleDtar', dtarHitsFormatted, UPSTREAM_HIT_SIZE, dtarColor);
         for (const hit of dtarHitsFormatted) {
           minTime = Math.min(minTime, hit.time);
@@ -568,16 +705,7 @@ export class RntupleEventLoader extends EventDataLoader {
 
       // Render halo monitor hits
       if (haloHits.length > 0) {
-        const haloHitsFormatted = haloHits.map((h) => ({
-          pdgid: h.fPID,
-          time: h.fTime,
-          x0: h.fPos0.fCoordinates.fX,
-          y0: h.fPos0.fCoordinates.fY,
-          z0: h.fPos0.fCoordinates.fZ,
-          x1: h.fPos1.fCoordinates.fX,
-          y1: h.fPos1.fCoordinates.fY,
-          z1: h.fPos1.fCoordinates.fZ,
-        }));
+        const haloHitsFormatted = haloHits.map(formatUpstream);
         addCollection('RNTupleHaloMon', haloHitsFormatted, UPSTREAM_HIT_SIZE, haloColor);
         for (const hit of haloHitsFormatted) {
           minTime = Math.min(minTime, hit.time);
@@ -586,7 +714,32 @@ export class RntupleEventLoader extends EventDataLoader {
       }
     }
 
-    if (trackerHits.length > 0 || atarHits.length > 0 || caloShowerCount > 0 || upstreamHits.length > 0) {
+    // MC truth: decay-tree overlay, per-step trajectories (when the file has
+    // them), the particle index used for hover identity / click-to-follow,
+    // and the event-level summary (type flags, decay chain, positron stop).
+    const truthCache = await this.loadTruthCache(file, tuple);
+    const init = truthCache.init[entry] ?? [];
+    const decays = truthCache.decay[entry] ?? [];
+    const tracks = truthCache.track?.[entry] ?? [];
+    const colorFor = (pdgid: number) => colorForPdgId(pdgid, fallbackColor);
+    const particles = buildParticleIndex(init, decays, tracks, truthCache.processNames);
+    const eventTruth = summarizeEventTruth(this.infoByEntry[entry], init, decays);
+    eventGroup.userData['particles'] = particles;
+    eventGroup.userData['truth'] = eventTruth;
+
+    if (init.length > 0 || decays.length > 0) {
+      eventGroup.add(buildTruthCollection(eventTruth, particles, init, decays, colorFor));
+      for (const decay of decays) {
+        minTime = Math.min(minTime, decay.time);
+        maxTime = Math.max(maxTime, decay.time);
+      }
+    }
+    if (tracks.length > 0) {
+      const treeTrackIds = new Set<number>([1, ...decays.flatMap((d) => [d.motherTID, ...d.daughterTID])]);
+      eventGroup.add(buildTrajectoryCollection(tracks, treeTrackIds, truthCache.processNames, colorFor));
+    }
+
+    if (minTime !== Infinity && maxTime !== -Infinity) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
     }
 

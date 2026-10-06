@@ -13,7 +13,55 @@ import {
   Line,
   BufferGeometry as LineBufferGeometry,
   LineDashedMaterial,
+  LineBasicMaterial,
+  ConeGeometry,
+  Group,
+  Quaternion,
 } from 'three';
+
+function polylineGeometry(points: Vector3[]): BufferGeometry {
+  const geometry = new BufferGeometry();
+  const positions = new Float32Array(points.length * 3);
+  points.forEach((point, i) => {
+    positions[i * 3] = point.x;
+    positions[i * 3 + 1] = point.y;
+    positions[i * 3 + 2] = point.z;
+  });
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+
+/**
+ * Builds a momentum arrow: a shaft line plus a cone head, `length` long
+ * along `direction` from `origin`. Returns a Group of [shaft, head]. A
+ * dashed shaft marks particles the detector can't see (neutrinos).
+ */
+export function buildArrow(origin: Vector3, direction: Vector3, length: number, color: Color, dashed = false): Group {
+  const dir = direction.clone().normalize();
+  const headLength = length * 0.25;
+  const shaftEnd = origin.clone().addScaledVector(dir, length - headLength);
+  const shaftGeometry = polylineGeometry([origin, shaftEnd]);
+  const shaft = dashed
+    ? new Line(shaftGeometry, new LineDashedMaterial({ color, dashSize: length * 0.08, gapSize: length * 0.06 }))
+    : new Line(shaftGeometry, new LineBasicMaterial({ color }));
+  if (dashed) {
+    shaft.computeLineDistances();
+  }
+
+  const head = new Mesh(new ConeGeometry(length * 0.09, headLength, 10), new MeshBasicMaterial({ color }));
+  // ConeGeometry points along +Y with its center at the origin.
+  head.quaternion.copy(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir));
+  head.position.copy(origin).addScaledVector(dir, length - headLength / 2);
+
+  const arrow = new Group();
+  arrow.add(shaft, head);
+  return arrow;
+}
+
+/** Builds a thin polyline through a particle's per-step positions (a Geant4 trajectory). */
+export function buildTrajectoryLine(points: Vector3[], color: Color): Line {
+  return new Line(polylineGeometry(points), new LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+}
 
 /**
  * Builds a track mesh from a polyline of points.
