@@ -54,4 +54,17 @@ describe('applyExplode / restoreExplode', () => {
     applyExplode(root, makeExplodeOffset(stops));
     expect(hit.position.z).toBeCloseTo(12.5);
   });
+
+  it('stretches selected hits along z about their centre, x/y unchanged', () => {
+    const { root, hit } = build();
+    applyExplode(root, makeExplodeOffset(stops), { factor: 4, applies: (n) => n === hit });
+    hit.geometry.computeBoundingBox();
+    const box = hit.geometry.boundingBox!;
+    expect((box.max.z - box.min.z) / 2).toBeCloseTo(0.4, 1); // radius 0.1 * 4
+    expect((box.max.x - box.min.x) / 2).toBeCloseTo(0.1, 1);
+    expect((box.max.z + box.min.z) / 2 + hit.position.z).toBeCloseTo(12.5, 1);
+    restoreExplode(root);
+    hit.geometry.computeBoundingBox();
+    expect((hit.geometry.boundingBox!.max.z - hit.geometry.boundingBox!.min.z) / 2).toBeCloseTo(0.1, 1);
+  });
 });

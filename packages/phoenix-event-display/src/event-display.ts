@@ -162,6 +162,7 @@ export class EventDisplay {
   // layer pitch is only ~0.288mm - unreadable at any sane camera distance).
   private readonly ATAR_EXPLODE_SPAN_MULTIPLIER = 2;
   private atarExploded = false;
+  private atarExplodeScale = 1;
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -632,6 +633,7 @@ export class EventDisplay {
     const stackCenterZ = (Math.min(...baseZs) + Math.max(...baseZs)) / 2;
     const realSpanZ = Math.max(...baseZs) - Math.min(...baseZs) || 1;
     const scaleFactor = ((this.atarRadius ?? realSpanZ) * this.ATAR_EXPLODE_SPAN_MULTIPLIER) / realSpanZ;
+    this.atarExplodeScale = scaleFactor;
     layers.forEach((layer, i) => {
       layer.position.z = stackCenterZ + (baseZs[i] - stackCenterZ) * scaleFactor;
     });
@@ -659,7 +661,16 @@ export class EventDisplay {
         stops.push({ min: range.min, max: range.max, offset: layer.position.z - baseZ });
       }
     }
-    applyExplode(eventData, makeExplodeOffset(stops));
+    // ATAR hits/steps also stretch along z by the explode factor, so they span the widened gaps.
+    const inAtarCollection = (node: Object3D): boolean => {
+      for (let n: Object3D | null = node; n; n = n.parent) {
+        if (n.name === 'RNTupleAtar') {
+          return true;
+        }
+      }
+      return false;
+    };
+    applyExplode(eventData, makeExplodeOffset(stops), { factor: this.atarExplodeScale, applies: inAtarCollection });
   }
 
   getAtarExploded(): boolean {

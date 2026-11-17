@@ -61,7 +61,11 @@ function fade(offset: number, distance: number): number {
  * Shifts everything under `root` (the event-data group) in z by offsetAt(z),
  * remembering the originals so restoreExplode() can undo it exactly.
  */
-export function applyExplode(root: Object3D, offsetAt: (z: number) => number): void {
+export function applyExplode(
+  root: Object3D,
+  offsetAt: (z: number) => number,
+  stretch?: { factor: number; applies: (node: Object3D) => boolean },
+): void {
   root.updateMatrixWorld(true);
   const inverseRoot = root.matrixWorld.clone().invert();
   root.traverse((node) => {
@@ -83,7 +87,25 @@ export function applyExplode(root: Object3D, offsetAt: (z: number) => number): v
     if (node instanceof Mesh && radius <= RIGID_RADIUS_MM) {
       const centre = (geometry.boundingSphere?.center ?? new Vector3()).clone().applyMatrix4(toRoot);
       const shift = offsetAt(centre.z);
-      if (shift === 0) {
+      if (shift === 0 && !(stretch && stretch.factor !== 1 && stretch.applies(node))) {
+        return;
+      }
+      if (stretch && stretch.factor !== 1 && stretch.applies(node)) {
+        // Elongate the hit along z about its own centre, on top of riding its layer.
+        const array = positions.array as Float32Array;
+        saved.vertices = array.slice();
+        const fromRoot = toRoot.clone().invert();
+        const v = new Vector3();
+        for (let i = 0; i < positions.count; i++) {
+          v.fromBufferAttribute(positions, i).applyMatrix4(toRoot);
+          v.z = centre.z + (v.z - centre.z) * stretch.factor + shift;
+          v.applyMatrix4(fromRoot);
+          positions.setXYZ(i, v.x, v.y, v.z);
+        }
+        positions.needsUpdate = true;
+        geometry.computeBoundingSphere();
+        geometry.computeBoundingBox();
+        node.userData[ORIGINAL] = saved;
         return;
       }
       saved.position = node.position.clone();
