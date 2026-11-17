@@ -331,62 +331,6 @@ describe('EventDisplay', () => {
     });
   });
 
-  describe('setAtarExploded()', () => {
-    const LAYER_COUNT = 24;
-    const REAL_PITCH = 0.288;
-
-    function setUpAtarLayers(eventDisplay: EventDisplay): Object3D[] {
-      const wrapper = new Group();
-      const layers: Object3D[] = [];
-      for (let i = 0; i < LAYER_COUNT; i++) {
-        const layer = new Object3D();
-        layer.name = `AtarLayer${i}`;
-        const baseZ = -3.312 + i * REAL_PITCH;
-        layer.position.z = baseZ;
-        layer.userData['baseLocalZ'] = baseZ;
-        wrapper.add(layer);
-        layers.push(layer);
-      }
-      eventDisplay.loadGeometry(wrapper, 'Detector');
-      return layers;
-    }
-
-    it('spreads layers apart along z while preserving their real relative order', () => {
-      const eventDisplay = new EventDisplay({ elementId: 'unused' });
-      const layers = setUpAtarLayers(eventDisplay);
-
-      eventDisplay.setAtarExploded(true);
-
-      for (let i = 0; i < layers.length - 1; i++) {
-        expect(layers[i].position.z).toBeLessThan(layers[i + 1].position.z);
-      }
-      // Exploded spacing must be dramatically larger than the real ~0.288mm pitch.
-      const spread = layers[layers.length - 1].position.z - layers[0].position.z;
-      expect(spread).toBeGreaterThan((LAYER_COUNT - 1) * REAL_PITCH * 1.5);
-      expect(eventDisplay.getAtarExploded()).toBe(true);
-    });
-
-    it('restores every layer to exactly its cached baseline z on round-trip', () => {
-      const eventDisplay = new EventDisplay({ elementId: 'unused' });
-      const layers = setUpAtarLayers(eventDisplay);
-      const originalZs = layers.map((l) => l.position.z);
-
-      eventDisplay.setAtarExploded(true);
-      eventDisplay.setAtarExploded(false);
-
-      layers.forEach((layer, i) => {
-        expect(layer.position.z).toBeCloseTo(originalZs[i]);
-      });
-      expect(eventDisplay.getAtarExploded()).toBe(false);
-    });
-
-    it('is a no-op when no AtarLayer nodes exist', () => {
-      const eventDisplay = new EventDisplay({ elementId: 'unused' });
-      expect(() => eventDisplay.setAtarExploded(true)).not.toThrow();
-      expect(eventDisplay.getAtarExploded()).toBe(true);
-    });
-  });
-
   describe('setCollectionVisible() / setShowAllTrajectories()', () => {
     class TruthLoader extends FakeEventLoader {
       async buildEventData(rawSource: unknown, eventKey: string): Promise<Group> {

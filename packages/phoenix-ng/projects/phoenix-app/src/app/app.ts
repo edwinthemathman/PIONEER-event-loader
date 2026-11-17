@@ -233,7 +233,6 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly hasTrajectories = signal(false);
   protected readonly recoState = signal<RecoState | null>(null);
   protected readonly showReco = signal(false);
-  protected readonly atarExploded = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
   protected readonly atarLayerCount = signal(0);
   protected readonly atarBoxInfo = signal<{
@@ -360,7 +359,7 @@ export class App implements AfterViewInit, OnDestroy {
     this.focusedPart.set(part);
     if (part !== 'Atar') {
       // Leaving ATAR focus without resetting these would leave geometry
-      // silently exploded/dimmed with no visible control left to undo it,
+      // silently dimmed with no visible control left to undo it,
       // since the ATAR toolbar section that controls them is hidden
       // whenever a different part (or nothing) is focused. Must run BEFORE
       // focusOnPart(): resetting the per-layer highlight restores every
@@ -382,17 +381,10 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventDisplayService.setCameraMoveSpeed(speed);
   }
 
-  /** Restores ATAR's exploded-view and per-layer-highlight state to their defaults, both locally and in the 3D view. */
+  /** Restores ATAR's per-layer-highlight state to their defaults, both locally and in the 3D view. */
   private resetAtarLayerView(): void {
-    this.atarExploded.set(false);
-    this.eventDisplayService.setAtarExploded(false);
     this.atarHighlightedLayer.set(null);
     this.eventDisplayService.setAtarHighlightedLayer(null);
-  }
-
-  onAtarExplodedChanged(exploded: boolean): void {
-    this.atarExploded.set(exploded);
-    this.eventDisplayService.setAtarExploded(exploded);
   }
 
   onAtarHighlightedLayerChanged(index: number | null): void {
@@ -444,7 +436,7 @@ export class App implements AfterViewInit, OnDestroy {
     await this.eventDisplayService.loadRootGeometry(this.geometryFile);
     this.geometryLoaded = true;
     // Replacing the geometry discards the old scene objects (and with them
-    // any exploded/dimmed state), so mirror that in the UI signals.
+    // any dimmed state), so mirror that in the UI signals.
     this.focusedPart.set(null);
     this.resetAtarLayerView();
     // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager

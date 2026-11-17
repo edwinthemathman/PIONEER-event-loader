@@ -185,10 +185,6 @@
               </label>
             }
             @if (focusedPart === 'Atar' && atarLayerCount > 0) {
-              <label class="explode-toggle">
-                <input type="checkbox" [checked]="atarExploded" (change)="onAtarExplodedChange($event)" />
-                Explode layers
-              </label>
               <label class="speed-control">
                 Layer {{ atarHighlightedLayer === null ? 'All' : atarHighlightedLayer }}
                 <input

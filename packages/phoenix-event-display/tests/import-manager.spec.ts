@@ -217,7 +217,6 @@ describe('ImportManager.loadGeometryFromRoot', () => {
     for (let i = 0; i < 24; i++) {
       const layer = layers.find((l) => l.name === `AtarLayer${i}`)!;
       expect(layer).toBeDefined();
-      expect(layer.userData['baseLocalZ']).toBeCloseTo(-3.312 + i * 0.288);
       const zRange = layer.userData['worldZRange'] as { min: number; max: number };
       expect(zRange).toBeDefined();
       expect(zRange.min).toBeLessThan(zRange.max);

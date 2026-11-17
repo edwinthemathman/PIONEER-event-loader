@@ -54,7 +54,7 @@ or press `Esc` to release.
 | **Top bar** | Pick a simulation or open a file, step through events, see the decay chain and event flags. |
 | **View tab** | Reset the camera, zoom to the ATAR, tracker, calorimeter or halo monitor, calorimeter energy scale and glow. |
 | **Overlays tab** | Truth (decay tree and daughter momenta), trajectories, PIONEER's reconstruction, and a per-particle show/hide list. |
-| **ATAR tab** | Raw hits, inferred tracks or real strips; explode the 24 layers and highlight one; 2D projection plots. |
+| **ATAR tab** | Raw hits, inferred tracks or real strips; highlight one of the 24 layers; 2D projection plots. |
 | **Inspect tab** | **Search by particle or part**, and the raw RNTuple record of the event. |
 | **Timeline** | Play and scrub the event in time, jump to the pion or muon decay, slow motion that follows a particle. |
 

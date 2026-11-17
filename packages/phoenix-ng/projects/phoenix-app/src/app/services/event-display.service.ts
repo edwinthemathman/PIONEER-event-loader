@@ -221,10 +221,6 @@ export class EventDisplayService {
     await this.loadRntupleEvent(this.currentEventIndex);
   }
 
-  setAtarExploded(exploded: boolean): void {
-    this.getEventDisplay().setAtarExploded(exploded);
-  }
-
   setAtarHighlightedLayer(index: number | null): void {
     this.getEventDisplay().setAtarHighlightedLayer(index);
   }

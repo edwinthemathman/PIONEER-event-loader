@@ -90,7 +90,7 @@ export const STRIP_PLANE_PREFIX = 'AtarStripPlane';
  * that paintStripHits() fills with just the strips the current event hit.
  * Instance matrices are in the global frame, so callers should
  * `layer.attach(plane)` (which preserves world transforms) to parent each
- * plane under its sandwich layer - so the exploded view and layer slider
+ * plane under its sandwich layer - so the layer slider
  * move/dim strips along with their layer for free. Materials are per plane
  * for the same reason: dimming one layer must not dim them all.
  */

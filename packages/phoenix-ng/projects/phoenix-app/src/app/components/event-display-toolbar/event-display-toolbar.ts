@@ -157,7 +157,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() recoState: RecoState | null = null;
   @Input() showReco = false;
   /** Whether the ATAR's 24 real sandwich layers are currently spread apart along z. */
-  @Input() atarExploded = false;
   /** Index (0-23) of the one ATAR layer currently isolated, or null for "all layers". */
   @Input() atarHighlightedLayer: number | null = null;
   /** Real ATAR sandwich-layer count (0 until geometry with ATAR layers is loaded) - drives the highlight slider's max. */
@@ -178,7 +177,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
   @Output() atarRenderModeChanged = new EventEmitter<AtarRenderMode>();
-  @Output() atarExplodedChanged = new EventEmitter<boolean>();
   @Output() atarHighlightedLayerChanged = new EventEmitter<number | null>();
   @Output() atarProjectionToggled = new EventEmitter<void>();
   @Output() bloomToggled = new EventEmitter<boolean>();
@@ -240,11 +238,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onSlowMotionChange(event: Event): void {
     this.slowMotionToggled.emit((event.target as HTMLInputElement).checked);
-  }
-
-  onAtarExplodedChange(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.atarExplodedChanged.emit(input.checked);
   }
 
   onAtarHighlightedLayerInput(event: Event): void {

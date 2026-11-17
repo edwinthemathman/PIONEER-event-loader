@@ -18,11 +18,7 @@ import {
   paintStripHits,
   stripShown,
 } from './loaders/objects/atar-strips';
-import { LayerStop, applyExplode, makeExplodeOffset, restoreExplode } from './helpers/atar-explode';
 import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
-
-/** Exploded ATAR hits stretch along z by the explode factor, but never more than this. */
-const ATAR_HIT_STRETCH_MAX = 5;
 
 /** Event-data collections that take part in layer highlighting and particle-follow dimming. */
 const EMPHASIS_COLLECTIONS = [
@@ -157,15 +153,8 @@ export class EventDisplay {
   private activeFocusGroups: string[] = [];
 
   // ATAR's real sandwich-layer count (see ImportManager's AtarLayer{N}
-  // renaming) - used by the exploded-layer view and per-layer highlight
-  // slider below.
+  // renaming) - used by the per-layer highlight slider below.
   private readonly ATAR_LAYER_COUNT = 24;
-  // Exploded layer stack spans this multiple of atarRadius, so separation
-  // reads clearly regardless of which geometry file is loaded (the real
-  // layer pitch is only ~0.288mm - unreadable at any sane camera distance).
-  private readonly ATAR_EXPLODE_SPAN_MULTIPLIER = 2;
-  private atarExploded = false;
-  private atarExplodeScale = 1;
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
@@ -268,7 +257,6 @@ export class EventDisplay {
     this.followedTrackId = null;
     this.applyCollectionVisibility();
     this.hideUnfocusedCollections();
-    this.applyAtarExplodeToEvent();
     this.applyEventDataEmphasis();
     this.sceneManager.setHiddenPdgids(this.hiddenPdgids);
     this.paintAtarStrips();
@@ -309,7 +297,6 @@ export class EventDisplay {
       this.atarCenter = undefined;
       this.atarRadius = undefined;
       this.atarLodManualOverride = false;
-      this.atarExploded = false;
     }
     this.sceneManager.addGeometry(group, name);
 
@@ -525,7 +512,7 @@ export class EventDisplay {
   private partSpan(names: string[]): number {
     this.sceneManager.getGeometryGroup().updateMatrixWorld(true);
     const box = new Box3();
-    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box, true);
+    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box);
     if (box.isEmpty()) {
       return 0;
     }
@@ -540,18 +527,12 @@ export class EventDisplay {
     this.controlsManager.fitToBox(box, 1.8, 0);
   }
 
-  private unionNamed(root: Object3D, names: string[], box: Box3, realAtar = false): void {
+  private unionNamed(root: Object3D, names: string[], box: Box3): void {
     const wanted = new Set(names);
     root.traverse((node) => {
-      if (!wanted.has(node.name)) {
-        return;
+      if (wanted.has(node.name)) {
+        expandBoxExcludingFlagged(box, node);
       }
-      if (realAtar && node.name === 'AtarDetailed' && this.atarExploded && this.atarBox) {
-        // Size the view from the real stack: the exploded one is ~15x longer and would shrink everything.
-        box.union(this.atarBox);
-        return;
-      }
-      expandBoxExcludingFlagged(box, node);
     });
   }
 
@@ -602,82 +583,6 @@ export class EventDisplay {
     };
     visit(this.sceneManager.getEventDataGroup(), false);
     return best;
-  }
-
-  /**
-   * Pulls the ATAR's 24 real sandwich layers (named AtarLayer0..23 by
-   * ImportManager) apart along z so each is individually visible, instead
-   * of compressed into the real ~6.887mm stack - or restores them to their
-   * real cached positions when `exploded` is false. Scales around the
-   * stack's own center rather than applying a fixed per-layer offset, so
-   * each layer's real relative ordering/spacing ratio is preserved exactly
-   * and the spread derives from atarRadius (already computed per-geometry-
-   * file by cacheAtarBoundingBox()) instead of a hardcoded mm constant.
-   */
-  setAtarExploded(exploded: boolean): void {
-    this.atarExploded = exploded;
-    const layers = this.getAtarLayerNodes();
-    if (layers.length === 0) {
-      return;
-    }
-
-    if (!exploded) {
-      for (const layer of layers) {
-        const baseZ = layer.userData['baseLocalZ'] as number | undefined;
-        if (baseZ !== undefined) {
-          layer.position.z = baseZ;
-        }
-      }
-      this.applyAtarExplodeToEvent();
-      return;
-    }
-
-    const baseZs = layers.map((layer) => layer.userData['baseLocalZ'] as number);
-    const stackCenterZ = (Math.min(...baseZs) + Math.max(...baseZs)) / 2;
-    const realSpanZ = Math.max(...baseZs) - Math.min(...baseZs) || 1;
-    const scaleFactor = ((this.atarRadius ?? realSpanZ) * this.ATAR_EXPLODE_SPAN_MULTIPLIER) / realSpanZ;
-    this.atarExplodeScale = scaleFactor;
-    layers.forEach((layer, i) => {
-      layer.position.z = stackCenterZ + (baseZs[i] - stackCenterZ) * scaleFactor;
-    });
-    this.applyAtarExplodeToEvent();
-  }
-
-  /**
-   * Carries the event data along with the exploded layers: every hit, step
-   * and trajectory is shifted in z by the same amount as the layer it sits
-   * in (interpolated across the gaps between layers), so particles stay
-   * inside the layer they really crossed. Restores the real positions when
-   * the stack is collapsed.
-   */
-  private applyAtarExplodeToEvent(): void {
-    const eventData = this.sceneManager.getEventDataGroup();
-    restoreExplode(eventData);
-    if (!this.atarExploded) {
-      return;
-    }
-    const stops: LayerStop[] = [];
-    for (const layer of this.getAtarLayerNodes()) {
-      const range = layer.userData['worldZRange'] as { min: number; max: number } | undefined;
-      const baseZ = layer.userData['baseLocalZ'] as number | undefined;
-      if (range && baseZ !== undefined) {
-        stops.push({ min: range.min, max: range.max, offset: layer.position.z - baseZ });
-      }
-    }
-    // ATAR hits/steps also stretch along z by the explode factor, so they span the widened gaps.
-    const inAtarCollection = (node: Object3D): boolean => {
-      for (let n: Object3D | null = node; n; n = n.parent) {
-        if (n.name === 'RNTupleAtar') {
-          return true;
-        }
-      }
-      return false;
-    };
-    applyExplode(eventData, makeExplodeOffset(stops), { factor: Math.min(this.atarExplodeScale, ATAR_HIT_STRETCH_MAX), applies: inAtarCollection });
-  }
-
-  getAtarExploded(): boolean {
-    return this.atarExploded;
   }
 
   private getAtarLayerNodes(): Object3D[] {
