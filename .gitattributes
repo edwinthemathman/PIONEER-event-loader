@@ -1,0 +1,1 @@
+packages/phoenix-ng/projects/phoenix-app/public/assets/files/root/simulations/*.root filter=lfs diff=lfs merge=lfs -text
