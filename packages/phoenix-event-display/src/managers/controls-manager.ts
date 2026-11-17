@@ -31,10 +31,6 @@ export class ControlsManager {
     return this.camera;
   }
 
-  getControls(): FreeCameraControls | undefined {
-    return this.controls;
-  }
-
   update(): void {
     this.controls?.update();
   }

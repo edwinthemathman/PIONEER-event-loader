@@ -1,8 +1,7 @@
-import { ColorManager } from '../src/managers/color-manager';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../src/helpers/bounding-box';
 
 // jsroot is ESM/`import.meta`-only and can't be transformed by Jest, so -
-// same as jsroot-event-loader.spec.ts - real jsroot internals are never
+// as in the other specs - real jsroot internals are never
 // touched here. This fakes just enough of jsroot/rntuple + jsroot/tree's
 // shape to exercise RntupleEventLoader's own logic: field-descriptor
 // traversal (for the RVec-as-vector patch) and per-entry branch reading.
@@ -216,7 +215,7 @@ describe('RntupleEventLoader', () => {
   it('builds a RNTupleTracker group with one track per tracker hit', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     expect(trackerGroup.children).toHaveLength(2);
@@ -225,7 +224,7 @@ describe('RntupleEventLoader', () => {
   it('tags each track with its hit time/pdgid', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     expect(trackerGroup.children.map((t) => t.userData['time'])).toEqual([5, 9]);
@@ -235,7 +234,7 @@ describe('RntupleEventLoader', () => {
   it('builds a RNTupleAtar group with one track per atar hit', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const atarGroup = group.children.find((child) => child.name === 'RNTupleAtar')!;
     expect(atarGroup.children).toHaveLength(2);
@@ -246,7 +245,7 @@ describe('RntupleEventLoader', () => {
   it('reports the event time range across tracker, atar, and calo hits combined', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     // Tracker hits alone span 5-9; atar hits alone span 0.1-0.4; calo hits
     // alone span 0.05-12. The combined event range must cover all three -
@@ -260,7 +259,7 @@ describe('RntupleEventLoader', () => {
   it('builds a RNTupleCalo group with one hit marker per calo shower, converting spherical to Cartesian', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const caloGroup = group.children.find((child) => child.name === 'RNTupleCalo')!;
     expect(caloGroup.children).toHaveLength(2);
@@ -287,7 +286,7 @@ describe('RntupleEventLoader', () => {
   it('colors tracks by pdgid', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const trackerGroup = group.children.find((child) => child.name === 'RNTupleTracker')!;
     const [positron, muon] = trackerGroup.children as any[];
@@ -333,7 +332,7 @@ describe('RntupleEventLoader', () => {
   it('splits upstream hits into RNTupleDtar and RNTupleHaloMon by fVID', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/30');
 
     const dtarGroup = group.children.find((child) => child.name === 'RNTupleDtar')!;
     const haloGroup = group.children.find((child) => child.name === 'RNTupleHaloMon')!;
@@ -347,7 +346,7 @@ describe('RntupleEventLoader', () => {
   it('colors DTAR and halo-monitor hits with a fixed accent color, not by pdgid', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/30');
 
     const dtarGroup = group.children.find((child) => child.name === 'RNTupleDtar')!;
     const haloGroup = group.children.find((child) => child.name === 'RNTupleHaloMon')!;
@@ -365,7 +364,7 @@ describe('RntupleEventLoader', () => {
   it('computes haloTrackIds as halo-monitor tracks that never hit the ATAR', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/30');
 
     // trackID 5 hit both the halo monitor and the ATAR - not a candidate.
     // trackID 7 only hit the halo monitor - a genuine "missed the target" candidate.
@@ -375,7 +374,7 @@ describe('RntupleEventLoader', () => {
   it('tags hits in every detector with trackID (and calo/atar extras) for cross-detector linking', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const byName = (name: string) => group.children.find((child) => child.name === name)!;
     expect(byName('RNTupleTracker').children.map((h) => h.userData['trackID'])).toEqual([6, 3]);
@@ -386,7 +385,7 @@ describe('RntupleEventLoader', () => {
     expect(calo.map((h) => h.userData['edep'])).toEqual([0.51, 34.5]);
     expect(calo.map((h) => h.userData['caloID'])).toEqual([300010, 300011]);
 
-    const upstream = await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    const upstream = await loader.buildEventData(fakeFile, '1/30');
     const dtar = upstream.children.find((child) => child.name === 'RNTupleDtar')!;
     expect(dtar.children[0].userData['trackID']).toBe(5);
   });
@@ -394,7 +393,7 @@ describe('RntupleEventLoader', () => {
   it('builds the truth overlay, trajectories, particle index and event summary from init/decay/track/info', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     const truthGroup = group.children.find((child) => child.name === 'RNTupleTruth')!;
     expect(truthGroup).toBeDefined();
@@ -421,7 +420,7 @@ describe('RntupleEventLoader', () => {
   it('omits truth collections for events with no truth records', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/10', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/10');
 
     expect(group.children.find((child) => child.name === 'RNTupleTruth')).toBeUndefined();
     expect(group.children.find((child) => child.name === 'RNTupleTrajectories')).toBeUndefined();
@@ -443,7 +442,7 @@ describe('RntupleEventLoader', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
-      const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+      const group = await loader.buildEventData(fakeFile, '1/20');
       expect(group.children.find((child) => child.name === 'RNTupleTracker')!.children).toHaveLength(2);
       // init still read - the primary vertex survives, decay-derived parts don't.
       const truthGroup = group.children.find((child) => child.name === 'RNTupleTruth')!;
@@ -461,8 +460,8 @@ describe('RntupleEventLoader', () => {
     const rntuple = jest.requireMock('jsroot/rntuple') as { rntupleProcess: jest.Mock };
     rntuple.rntupleProcess.mockClear();
 
-    await loader.buildEventData(fakeFile, '1/20', new ColorManager());
-    await loader.buildEventData(fakeFile, '1/30', new ColorManager());
+    await loader.buildEventData(fakeFile, '1/20');
+    await loader.buildEventData(fakeFile, '1/30');
 
     const truthCalls = rntuple.rntupleProcess.mock.calls.filter(([, selector]) =>
       ['init', 'decay', 'track'].includes(selector.nameOfBranch(0)),
@@ -484,7 +483,7 @@ describe('RntupleEventLoader', () => {
     const calls: Array<[unknown, { edep: number; time: number; fraction: number }]> = [];
     loader.setCrystalHighlightCallback((c, energy) => calls.push([c, energy]));
 
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe(crystal);
@@ -503,7 +502,7 @@ describe('RntupleEventLoader', () => {
   it('handles events with no upstream field gracefully', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
-    const group = await loader.buildEventData(fakeFile, '1/20', new ColorManager());
+    const group = await loader.buildEventData(fakeFile, '1/20');
 
     expect(group.children.find((child) => child.name === 'RNTupleDtar')).toBeUndefined();
     expect(group.children.find((child) => child.name === 'RNTupleHaloMon')).toBeUndefined();

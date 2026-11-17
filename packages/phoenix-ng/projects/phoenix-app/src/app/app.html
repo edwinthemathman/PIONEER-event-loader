@@ -33,9 +33,6 @@
 }
 
 <lib-event-display-toolbar
-  [geometries]="geometries()"
-  [geometryFiles]="geometryFiles()"
-  [selectedGeometryFile]="selectedGeometryFile()"
   [simulationFiles]="simulationFiles()"
   [eventKeys]="eventKeys()"
   [currentEventIndex]="currentEventIndex()"
@@ -72,9 +69,7 @@
   [atarProjectionOpen]="atarProjectionOpen()"
   (resetCamera)="onResetCamera()"
   (focusPart)="onFocusPart($event)"
-  (toggleGeometry)="onToggleGeometry($event)"
   (fileSelected)="onFileSelected($event)"
-  (geometryFileSelected)="onGeometryFileSelected($event)"
   (simulationFileSelected)="onSimulationFileSelected($event)"
   (eventIndexChanged)="onEventIndexChanged($event)"
   (inspectorToggled)="onInspectorToggled()"

@@ -20,7 +20,7 @@ export function particleLabel(pdgid: number): string {
   return PARTICLE_LABELS[pdgid] ?? String(pdgid);
 }
 
-/** Neutrinos leave no hits, so the display draws them as dashed "invisible" momenta. */
+/** Neutrinos leave no hits, so the display draws nothing for them. */
 export function isNeutrino(pdgid: number): boolean {
   const abs = Math.abs(pdgid);
   return abs === 12 || abs === 14 || abs === 16;

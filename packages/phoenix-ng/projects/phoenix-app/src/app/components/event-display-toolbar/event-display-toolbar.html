@@ -55,30 +55,6 @@
   }
 
   <div class="toolbar-section">
-    @if (geometryFiles.length) {
-      <label class="geometry-file-select">
-        Detector geometry
-        <select [value]="selectedGeometryFile" (change)="onGeometryFileChange($event)">
-          @for (file of geometryFiles; track file.path) {
-            <option [value]="file.path">{{ file.label }}</option>
-          }
-        </select>
-      </label>
-    }
-
-    @for (geometry of geometries; track geometry.name) {
-      <label class="geometry-toggle">
-        <input
-          type="checkbox"
-          [checked]="geometry.visible"
-          (change)="onToggleGeometry(geometry.name)"
-        />
-        {{ geometry.name }}
-      </label>
-    }
-  </div>
-
-  <div class="toolbar-section">
     @if (eventKeys.length > 0) {
       <label class="atar-mode-toggle">
         ATAR mode

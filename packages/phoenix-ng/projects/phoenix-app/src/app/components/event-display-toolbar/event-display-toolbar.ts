@@ -12,12 +12,7 @@ import {
 import { DecimalPipe } from '@angular/common';
 import { AtarRenderMode, HEAT_STOPS } from 'phoenix-event-display';
 
-export interface GeometryVisibilityOption {
-  name: string;
-  visible: boolean;
-}
-
-/** One selectable entry in the ROOT geometry file dropdown. */
+/** The ROOT geometry file the app loads (see assets/config/root-geometries.json). */
 export interface GeometryFileOption {
   label: string;
   path: string;
@@ -97,9 +92,6 @@ const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(([t, hex]) => 
   styleUrl: './event-display-toolbar.scss',
 })
 export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy {
-  @Input() geometries: GeometryVisibilityOption[] = [];
-  @Input() geometryFiles: GeometryFileOption[] = [];
-  @Input() selectedGeometryFile = '';
   /** Known real simulation files (e.g. michel_sim.root/pienu_sim.root) offered as a load shortcut alongside the raw file input. */
   @Input() simulationFiles: SimulationFileOption[] = [];
   /** All event keys ("run/event") in the currently loaded RNTuple file - empty hides the event selector (e.g. a JSON or old-format ROOT load has only one, synthetic event). */
@@ -153,9 +145,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
   @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
   @Output() slowMotionToggled = new EventEmitter<boolean>();
-  @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
-  @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
   @Output() playToggled = new EventEmitter<void>();
   @Output() activityScaledToggled = new EventEmitter<boolean>();
@@ -183,10 +173,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onFocusPart(part: string): void {
     this.focusPart.emit(part);
-  }
-
-  onToggleGeometry(name: string): void {
-    this.toggleGeometry.emit(name);
   }
 
   onAtarRenderModeChange(event: Event): void {
@@ -248,14 +234,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onAtarProjectionToggled(): void {
     this.atarProjectionToggled.emit();
-  }
-
-  onGeometryFileChange(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const file = this.geometryFiles.find((f) => f.path === select.value);
-    if (file) {
-      this.geometryFileSelected.emit(file);
-    }
   }
 
   onSimulationFileChange(event: Event): void {

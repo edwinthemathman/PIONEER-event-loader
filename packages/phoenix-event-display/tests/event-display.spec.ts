@@ -8,6 +8,9 @@ jest.mock('jsroot/io', () => ({
     readObject: jest.fn(async () => fakeGeoManager),
   })),
 }));
+// The fake loader below extends RntupleEventLoader, which imports these at load time.
+jest.mock('jsroot/rntuple', () => ({ readHeaderFooter: jest.fn(), rntupleProcess: jest.fn() }));
+jest.mock('jsroot/tree', () => ({ TSelector: class {} }));
 jest.mock('jsroot/geom', () => ({
   build: jest.fn(() => {
     const { Object3D } = require('three');
@@ -20,21 +23,15 @@ jest.mock('jsroot/geom', () => ({
 import { Group, Line, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, MeshLambertMaterial, Object3D, Vector3 } from 'three';
 import { EventDisplay, MAGNIFIED_VIEW_FOV, magnifiedViewScale } from '../src/event-display';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../src/helpers/bounding-box';
-import { EventDataLoader } from '../src/loaders/event-data-loader';
-import { ColorManager } from '../src/managers/color-manager';
+import { RntupleEventLoader } from '../src/loaders/rntuple-event-loader';
 
 /**
- * Minimal stand-in for a real EventDataLoader (PhoenixLoader and its
- * generic JSON demo schema have been removed) - just enough to exercise
- * EventDisplay.loadEvent()'s scene-assembly logic (StateManager
- * registration, camera refit, etc.) independent of any specific event
- * data format.
+ * Stand-in for a real RntupleEventLoader that skips reading any file - just
+ * enough to exercise EventDisplay.loadEvent()'s scene-assembly logic (camera
+ * refit, visibility, emphasis) independent of any ROOT data.
  */
-class FakeEventLoader extends EventDataLoader {
-  getEventList(): string[] {
-    return ['1/1'];
-  }
-  buildEventData(_rawSource: unknown, eventKey: string, _colorManager: ColorManager): Group {
+class FakeEventLoader extends RntupleEventLoader {
+  async buildEventData(_rawSource: unknown, eventKey: string): Promise<Group> {
     const eventGroup = new Group();
     eventGroup.name = eventKey;
     const collectionGroup = new Group();
@@ -49,14 +46,15 @@ class FakeEventLoader extends EventDataLoader {
 // everything that doesn't need a browser: geometry/event loading against
 // the SceneManager, which is enough to validate the facade's wiring.
 describe('EventDisplay', () => {
-  it('loads event data and registers its collections in StateManager', async () => {
+  it('loads event data into the EventData group', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     const loader = new FakeEventLoader();
 
     await eventDisplay.loadEvent({}, '1/1', loader);
 
-    expect(eventDisplay.getStateManager().getEventData()).toBe('1/1');
-    expect(eventDisplay.getStateManager().getCollections().map((c) => c.name)).toEqual(['TestTracks']);
+    const eventData = eventDisplay.getScene().children.find((child) => child.name === 'EventData')!;
+    expect(eventData.children.map((child) => child.name)).toEqual(['1/1']);
+    expect(eventData.children[0].children.map((c) => c.name)).toEqual(['TestTracks']);
   });
 
   it('loads real ROOT geometry and replaces prior geometry by default', async () => {
@@ -126,14 +124,13 @@ describe('EventDisplay', () => {
     expect(eventDisplay.getEventDataTimeSeries()).toEqual([{ time: 7, pdgid: 11 }]);
   });
 
-  it('clearEvent() empties the event data group and state', async () => {
+  it('clearEvent() empties the event data group', async () => {
     const eventDisplay = new EventDisplay({ elementId: 'unused' });
     const loader = new FakeEventLoader();
     await eventDisplay.loadEvent({}, '1/1', loader);
 
     eventDisplay.clearEvent();
 
-    expect(eventDisplay.getStateManager().getEventData()).toBeNull();
     const scene = eventDisplay.getScene();
     const eventDataGroup = scene.children.find((child) => child.name === 'EventData')!;
     expect(eventDataGroup.children).toHaveLength(0);
@@ -187,22 +184,6 @@ describe('EventDisplay', () => {
       if (node.name === 'AtarCenterLine') count++;
     });
     expect(count).toBe(1);
-  });
-
-  it('getHaloTrackIds() reads the current event group\'s haloTrackIds userData', async () => {
-    const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    const loader = new FakeEventLoader();
-    const group = await eventDisplay.loadEvent({}, '1/1', loader);
-    // Only RntupleEventLoader populates haloTrackIds - simulate it here to
-    // test EventDisplay's read side independently.
-    group.userData['haloTrackIds'] = new Set([7, 9]);
-
-    expect(eventDisplay.getHaloTrackIds()).toEqual(new Set([7, 9]));
-  });
-
-  it('getHaloTrackIds() returns an empty set when no event is loaded', () => {
-    const eventDisplay = new EventDisplay({ elementId: 'unused' });
-    expect(eventDisplay.getHaloTrackIds()).toEqual(new Set());
   });
 
   it('focusOnCollection() floors the camera distance to a fraction of the whole scene, not just the target\'s own tiny size', () => {
@@ -408,8 +389,8 @@ describe('EventDisplay', () => {
 
   describe('setCollectionVisible() / setShowAllTrajectories()', () => {
     class TruthLoader extends FakeEventLoader {
-      buildEventData(rawSource: unknown, eventKey: string, colorManager: ColorManager): Group {
-        const group = super.buildEventData(rawSource, eventKey, colorManager);
+      async buildEventData(rawSource: unknown, eventKey: string): Promise<Group> {
+        const group = await super.buildEventData(rawSource, eventKey);
         const truth = new Group();
         truth.name = 'RNTupleTruth';
         const trajectories = new Group();
@@ -480,7 +461,6 @@ describe('EventDisplay', () => {
       expect(opacity(hits.positronTracker)).toBeCloseTo(1);
       expect(opacity(hits.muonInLayer)).toBeLessThan(0.2);
       expect(opacity(hits.muonTracker)).toBeLessThan(0.2);
-      expect(eventDisplay.getFollowedTrack()).toBe(6);
 
       eventDisplay.setFollowedTrack(null);
       expect(opacity(hits.muonTracker)).toBeCloseTo(1);

@@ -5,15 +5,10 @@ import { ControlsManager } from './managers/controls-manager';
 import { SelectionManager, HoverCallback, SelectionCallback } from './managers/selection-manager';
 import type { EventTruth, ParticleInfo } from './loaders/truth';
 import type { RecoSummary } from './loaders/rntuple-reco-loader';
-import { ColorManager } from './managers/color-manager';
 import { ImportManager } from './managers/import-manager';
-import { LoadingManager } from './managers/loading-manager';
-import { StateManager } from './managers/state-manager';
-import { UrlOptionsManager } from './managers/url-options-manager';
-import { EventDataLoader } from './loaders/event-data-loader';
 import { expandBoxExcludingFlagged, EXCLUDE_FROM_CAMERA_FIT } from './helpers/bounding-box';
 import { buildCrystalIndex, CrystalInfo } from './helpers/crystal-matcher';
-import type { AtarRenderMode, CrystalEnergy } from './loaders/rntuple-event-loader';
+import type { AtarRenderMode, CrystalEnergy, RntupleEventLoader } from './loaders/rntuple-event-loader';
 import {
   STRIP_PLANE_PREFIX,
   StripHitInput,
@@ -23,8 +18,6 @@ import {
   stripShown,
 } from './loaders/objects/atar-strips';
 import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
-
-export type EventDataFormat = 'json' | 'root';
 
 /** Event-data collections that take part in layer highlighting and particle-follow dimming. */
 const EMPHASIS_COLLECTIONS = [
@@ -108,11 +101,7 @@ export class EventDisplay {
   readonly rendererManager = new RendererManager();
   readonly controlsManager: ControlsManager;
   readonly selectionManager = new SelectionManager();
-  readonly colorManager = new ColorManager();
   readonly importManager = new ImportManager();
-  readonly loadingManager = new LoadingManager();
-  readonly stateManager = new StateManager();
-  readonly urlOptionsManager = new UrlOptionsManager();
 
   private container?: HTMLElement;
   private animationHandle?: number;
@@ -243,37 +232,20 @@ export class EventDisplay {
     this.frameOrRefocus();
   }
 
-  /** Loads a single event (by key) from a parsed JSON/ROOT source using the given loader, returning the resulting group so callers can later toggle its visibility or remove it. */
-  async loadEvent(rawSource: unknown, eventKey: string, loader: EventDataLoader): Promise<Group> {
+  /** Loads a single event (by key) from an opened RNTuple file using the given loader, returning the resulting group so callers can later toggle its visibility or remove it. */
+  async loadEvent(rawSource: unknown, eventKey: string, loader: RntupleEventLoader): Promise<Group> {
     // Crystal centroids are world positions. A magnified view's scale would
     // move them off the millimeter hit coordinates, so match at real size.
     if (this.activeMagnifiedPart) {
       this.sceneManager.setViewScale(1);
     }
-    // `loader` is swappable - PhoenixLoader for native JSON, JSRootEventLoader
-    // for .root files - so this method doesn't need to know or care which
-    // source format it's dealing with. Both just hand back a Group of
-    // three.js objects keyed by collection name (e.g. "GenericTracks").
-    // Pass the current ATAR render mode to the loader if it supports it.
-    if ('setAtarRenderMode' in loader && typeof (loader as any).setAtarRenderMode === 'function') {
-      (loader as any).setAtarRenderMode(this.atarRenderMode);
-    }
-    // Pass crystal index and highlighting callback to the loader if it supports it
-    if ('setCrystalIndex' in loader && typeof (loader as any).setCrystalIndex === 'function') {
-      const crystalIndex = buildCrystalIndex(this.sceneManager.getGeometryGroup());
-      (loader as any).setCrystalIndex(crystalIndex);
-    }
-    if ('setCrystalHighlightCallback' in loader && typeof (loader as any).setCrystalHighlightCallback === 'function') {
-      (loader as any).setCrystalHighlightCallback((crystal: CrystalInfo, energy: CrystalEnergy) => {
-        this.sceneManager.lightCrystal(crystal.mesh, energy);
-      });
-    }
-    const group = await loader.buildEventData(rawSource, eventKey, this.colorManager);
-    // Tell StateManager what collections just got added so the UI (e.g. a
-    // sidebar of toggleable layers) can reflect what's actually on screen.
-    this.registerCollections(group);
+    loader.setAtarRenderMode(this.atarRenderMode);
+    loader.setCrystalIndex(buildCrystalIndex(this.sceneManager.getGeometryGroup()));
+    loader.setCrystalHighlightCallback((crystal: CrystalInfo, energy: CrystalEnergy) => {
+      this.sceneManager.lightCrystal(crystal.mesh, energy);
+    });
+    const group = await loader.buildEventData(rawSource, eventKey);
     this.sceneManager.addEventDataGroup(group);
-    this.stateManager.setEventData(eventKey);
     this.atarStrips = accumulateStripHits((group.userData['atarStripHits'] as StripHitInput[] | undefined) ?? []);
     this.eventTimeCutoff = null;
     this.followedTrackId = null;
@@ -352,14 +324,9 @@ export class EventDisplay {
     this.frameScene();
   }
 
-  private registerCollections(eventGroup: Group): void {
-    eventGroup.children.forEach((collection) => this.stateManager.registerCollection(collection.name));
-  }
-
   clearEvent(): void {
     this.sceneManager.resetLitCrystals();
     this.sceneManager.clearEventData();
-    this.stateManager.clear();
     this.atarStrips = new Map();
     this.paintAtarStrips();
   }
@@ -390,10 +357,6 @@ export class EventDisplay {
 
   getScene() {
     return this.sceneManager.getScene();
-  }
-
-  getStateManager(): StateManager {
-    return this.stateManager;
   }
 
   /** Registers a callback fired on every hover move/leave over geometry or event data - see SelectionManager.onHover(). */
@@ -684,10 +647,6 @@ export class EventDisplay {
     this.paintAtarStrips();
   }
 
-  getFollowedTrack(): number | null {
-    return this.followedTrackId;
-  }
-
   /**
    * Whether the current event has a reconstruction (only when the sim file
    * was paired with its *_rec.root), plus its summary numbers. null when no
@@ -806,20 +765,6 @@ export class EventDisplay {
   setAtarRenderMode(mode: AtarRenderMode): void {
     this.atarRenderMode = mode;
     this.applyAtarStripVisibility();
-  }
-
-  getAtarRenderMode(): AtarRenderMode {
-    return this.atarRenderMode;
-  }
-
-  /** Whether the loaded geometry has the real strip-level ATAR (only the baseline layout does). */
-  hasAtarStrips(): boolean {
-    return this.atarStripPlanes.length > 0;
-  }
-
-  /** Per-strip energy totals for the current event (for UI/panels), keyed by pxlID. */
-  getAtarStrips(): Map<number, StripState> {
-    return this.atarStrips;
   }
 
   private findAtarStripPlanes(): Group[] {
@@ -1008,26 +953,9 @@ export class EventDisplay {
     this.rendererManager.setBloomEnabled(enabled);
   }
 
-  getBloomEnabled(): boolean {
-    return this.rendererManager.getBloomEnabled();
-  }
-
   private currentEventGroup(): Object3D | undefined {
     const eventDataGroup = this.sceneManager.getEventDataGroup();
     return eventDataGroup.children[eventDataGroup.children.length - 1];
-  }
-
-  /**
-   * Track IDs of halo-monitor hits from the currently loaded event whose
-   * track never registered a hit in the ATAR - candidate beam-halo particles
-   * that missed the target. Computed by RntupleEventLoader.buildEventData()
-   * and stashed on the event group's userData (see 'haloTrackIds' there);
-   * empty for non-RNTuple loads or events with no upstream data.
-   */
-  getHaloTrackIds(): Set<number> {
-    const eventDataGroup = this.sceneManager.getEventDataGroup();
-    const lastEvent = eventDataGroup.children[eventDataGroup.children.length - 1];
-    return (lastEvent?.userData['haloTrackIds'] as Set<number> | undefined) ?? new Set();
   }
 
   /** Gets the camera movement speed multiplier (1 = default). */

@@ -1,16 +1,16 @@
 import { Group, Vector3, Color } from 'three';
-// jsroot ships no types for its ESM subpath exports - see the comment in
-// jsroot-event-loader.ts for why the subpath imports (rather than the
-// 'jsroot' barrel) are used, and ../jsroot-subpaths.d.ts for the ambient
-// module declarations these @ts-ignores rely on.
+// jsroot ships no types for its ESM subpath exports. The subpath imports
+// (rather than the 'jsroot' barrel, which re-exports GUI modules that pull in
+// a Node-only jsdom dependency esbuild can't bundle) are used on purpose; see
+// ../jsroot-subpaths.d.ts for the ambient module declarations these
+// @ts-ignores rely on.
 // @ts-ignore - see comment above
 import { openFile } from 'jsroot/io';
 // @ts-ignore - see comment above
 import { readHeaderFooter, rntupleProcess } from 'jsroot/rntuple';
 // @ts-ignore - see comment above
 import { TSelector } from 'jsroot/tree';
-import { EventDataLoader } from './event-data-loader';
-import { ColorManager } from '../managers/color-manager';
+import { DEFAULT_COLLECTION_COLORS } from '../helpers/constants';
 import { buildTrack, buildHit, buildDashedTrack, depositRadius, STEP_REFERENCE_MEV, CALO_REFERENCE_MEV } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
@@ -325,7 +325,7 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  * Reads real PIONEER simulation event data from a ROOT::RNTuple (the format
  * used by michel_sim.root/pienu_sim.root - see HANDOFF.md), via jsroot's
  * lower-level jsroot/rntuple + jsroot/tree APIs (there's no simple "give me
- * the array" call for RNTuple the way TList.arr is for JSRootEventLoader's
+ * the array" call for RNTuple
  * old-style demo files).
  *
  * Renders the "tracker", "atar", and "calo" collections
@@ -340,7 +340,7 @@ export function isRNTupleFile(file: { fKeys: RootTKey[] }): boolean {
  * doc comment) - no PIGeoHeader geometry lookup is needed to place any of
  * the three.
  */
-export class RntupleEventLoader extends EventDataLoader {
+export class RntupleEventLoader {
   private readonly entryIndexByKey = new Map<string, number>();
   /** Full PIMCInfo per entry, captured by getEventList()'s existing info pass. */
   private infoByEntry: PIMCInfo[] = [];
@@ -505,7 +505,7 @@ export class RntupleEventLoader extends EventDataLoader {
     return { init, decay, track, processNames };
   }
 
-  async buildEventData(rawSource: unknown, eventKey: string, colorManager: ColorManager): Promise<Group> {
+  async buildEventData(rawSource: unknown, eventKey: string): Promise<Group> {
     const file = rawSource as RootFile;
     const tuple = await file.readObject('sim;1');
     await readHeaderFooter(tuple);
@@ -544,7 +544,7 @@ export class RntupleEventLoader extends EventDataLoader {
 
     const eventGroup = new Group();
     eventGroup.name = eventKey;
-    const fallbackColor = colorManager.getColorForType('Tracks');
+    const fallbackColor = new Color(DEFAULT_COLLECTION_COLORS.Tracks);
     let minTime = Infinity;
     let maxTime = -Infinity;
 

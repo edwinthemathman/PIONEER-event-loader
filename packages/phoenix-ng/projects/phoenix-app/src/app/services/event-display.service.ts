@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
 import {
   EventDisplay,
-  JSRootEventLoader,
   RntupleEventLoader,
   isRNTupleFile,
   HoverCallback,
@@ -88,14 +87,13 @@ export class EventDisplayService {
    * the others afterward without re-reading the file from scratch.
    */
   async loadRootFile(source: string | File): Promise<void> {
-    const probeLoader = new JSRootEventLoader();
-    const file = await probeLoader.openRootFile(source);
+    const loader = new RntupleEventLoader();
+    const file = await loader.openRootFile(source);
 
     if (!isRNTupleFile(file)) {
       throw new Error('Unsupported ROOT file: expected a PIONEER RNTuple simulation file.');
     }
 
-    const loader = new RntupleEventLoader();
     this.eventKeys = await loader.getEventList(file);
     loader.setRecoFile(typeof source === 'string' ? await this.openPairedReco(source) : null);
     this.rntupleLoader = loader;
@@ -189,24 +187,8 @@ export class EventDisplayService {
     this.eventTimeRange = null;
   }
 
-  /** Drops the currently-open RNTuple file/loader, e.g. because a JSON or old-format ROOT file was just loaded instead. Deliberately separate from clearCurrentEvent(), which also runs on every loadRntupleEvent() index switch and must NOT forget the file being browsed. */
-  private resetRntupleBrowsing(): void {
-    this.rntupleLoader = undefined;
-    this.rntupleFile = undefined;
-    this.eventKeys = [];
-    this.currentEventIndex = 0;
-  }
-
   resetCamera(): void {
     this.getEventDisplay().resetCamera();
-  }
-
-  setGeometryVisibility(name: string, visible: boolean): void {
-    this.getEventDisplay().setGeometryVisibility(name, visible);
-  }
-
-  focusOnCollection(name: string): void {
-    this.getEventDisplay().focusOnCollection(name);
   }
 
   focusOnPart(part: string, allGeometryGroupNames: string[]): void {
@@ -223,16 +205,8 @@ export class EventDisplayService {
     await this.loadRntupleEvent(this.currentEventIndex);
   }
 
-  getAtarRenderMode(): AtarRenderMode {
-    return this.getEventDisplay().getAtarRenderMode();
-  }
-
   setAtarExploded(exploded: boolean): void {
     this.getEventDisplay().setAtarExploded(exploded);
-  }
-
-  getAtarExploded(): boolean {
-    return this.getEventDisplay().getAtarExploded();
   }
 
   setAtarHighlightedLayer(index: number | null): void {
@@ -245,11 +219,6 @@ export class EventDisplayService {
 
   getAtarBoxInfo(): { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | null {
     return this.getEventDisplay().getAtarBoxInfo();
-  }
-
-  /** Track IDs of halo-monitor hits in the current event that never registered in the ATAR - candidate beam-halo particles that missed the target. */
-  getHaloTrackIds(): Set<number> {
-    return this.getEventDisplay().getHaloTrackIds();
   }
 
   /** Energy per lit calorimeter crystal in the current event, hottest first. */

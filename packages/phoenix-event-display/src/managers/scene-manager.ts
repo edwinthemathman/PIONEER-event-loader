@@ -106,10 +106,6 @@ export class SceneManager {
     });
   }
 
-  setAllGeometryVisibility(visible: boolean): void {
-    this.geometries.visible = visible;
-  }
-
   /**
    * Scales every mesh under a named top-level group toward its own cached
    * baseline opacity by `factor` (1 = full baseline/"undimmed", <1 =

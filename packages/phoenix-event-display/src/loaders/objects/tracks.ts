@@ -6,8 +6,6 @@ import {
   CatmullRomCurve3,
   MeshBasicMaterial,
   SphereGeometry,
-  Points,
-  PointsMaterial,
   BufferGeometry,
   Float32BufferAttribute,
   Line,
@@ -134,26 +132,6 @@ export function buildHit(position: Vector3, color: Color, size = 3): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.position.copy(position);
   return mesh;
-}
-
-/**
- * Builds a single THREE.Points cloud for many hits at once. Real detector
- * hit collections (e.g. a ROOT TEvePointSet) can carry hundreds of
- * thousands of points, so rendering one sphere Mesh per hit (as buildHit()
- * does for the small hand-written JSON demo) would overwhelm the GPU -
- * this batches them into a single draw call instead.
- */
-export function buildPointCloud(points: Vector3[], color: Color, size = 2): Points {
-  const geometry = new BufferGeometry();
-  const positions = new Float32Array(points.length * 3);
-  points.forEach((point, i) => {
-    positions[i * 3] = point.x;
-    positions[i * 3 + 1] = point.y;
-    positions[i * 3 + 2] = point.z;
-  });
-  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  const material = new PointsMaterial({ color, size, sizeAttenuation: false });
-  return new Points(geometry, material);
 }
 
 /**

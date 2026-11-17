@@ -26,6 +26,6 @@ module.exports = {
   // jsroot itself is never transformed here - its real modules use
   // import.meta and other syntax that can't be transpiled to CommonJS, so
   // every test that reaches a jsroot import mocks 'jsroot/io'/'jsroot/geom'
-  // instead (see jsroot-event-loader.spec.ts, import-manager.spec.ts).
+  // instead (see rntuple-event-loader.spec.ts, import-manager.spec.ts).
   transformIgnorePatterns: ['node_modules/(?!(three)/)'],
 };

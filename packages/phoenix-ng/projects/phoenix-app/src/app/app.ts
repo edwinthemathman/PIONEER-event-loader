@@ -13,7 +13,6 @@ import {
 import {
   EventDisplayToolbar,
   GeometryFileOption,
-  GeometryVisibilityOption,
   SimulationFileOption,
   SpeciesCount,
   CaloSummary,
@@ -41,24 +40,12 @@ import { EventDisplayService } from './services/event-display.service';
  */
 const SIMULATION_GEOMETRY_PATH = 'assets/geometry/pioneer/default-lyso.root';
 
-/** Human-readable names for the PDGIDs that actually show up in PIONEER's Michel/pienu tracker hits (matches RntupleEventLoader's PDGID_COLORS keys). */
-const PDGID_LABELS: Record<number, string> = {
-  11: 'e⁻',
-  '-11': 'e⁺',
-  13: 'μ⁻',
-  '-13': 'μ⁺',
-  211: 'π⁺',
-  '-211': 'π⁻',
-  22: 'γ',
-};
-
 const PLAYBACK_DURATION_MS = 6000;
 
 /**
  * Fixed top-level geometry-group names ImportManager always produces,
- * independent of which ROOT geometry file is loaded. Used both as the
- * name list in selectGeometryFile()'s visibility-checkbox state and as
- * the "every group" argument to focusOnPart()/clearPartFocus(). Does NOT
+ * independent of which ROOT geometry file is loaded. Used as the "every
+ * group" argument to focusOnPart()/clearPartFocus(). Does NOT
  * include the loaded file's own wrapper group name (added separately per
  * file as `label` below) - that Group contains every name below as a
  * descendant, so dimming/restoring it too would redundantly re-touch
@@ -177,7 +164,7 @@ function computeSpeciesCounts(
     .sort(([a], [b]) => a - b)
     .map(([pdgid, counts]) => ({
       pdgid,
-      label: PDGID_LABELS[pdgid] ?? String(pdgid),
+      label: particleLabel(pdgid),
       color: PDGID_COLORS[pdgid] ?? '#ffffff',
       shown: !hidden.has(pdgid),
       ...counts,
@@ -191,10 +178,9 @@ function computeSpeciesCounts(
   styleUrl: './app.scss',
 })
 export class App implements AfterViewInit, OnDestroy {
-  protected readonly title = signal('phoenix-app');
-  protected readonly geometries = signal<GeometryVisibilityOption[]>([]);
-  protected readonly geometryFiles = signal<GeometryFileOption[]>([]);
-  protected readonly selectedGeometryFile = signal('');
+  /** The one detector geometry that matches the bundled simulations (see SIMULATION_GEOMETRY_PATH). */
+  private geometryFile: GeometryFileOption | null = null;
+  private geometryLoaded = false;
   protected readonly simulationFiles = signal<SimulationFileOption[]>([]);
   protected readonly eventKeys = signal<string[]>([]);
   protected readonly currentEventIndex = signal(0);
@@ -289,7 +275,7 @@ export class App implements AfterViewInit, OnDestroy {
     window.addEventListener('keydown', this.onKeyDown);
 
     const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
-    this.geometryFiles.set(rootFiles);
+    this.geometryFile = rootFiles.find((file) => file.path === SIMULATION_GEOMETRY_PATH) ?? rootFiles[0] ?? null;
 
     const simulationFiles = await this.eventDisplayService.listRootSimulationFiles();
     this.simulationFiles.set(simulationFiles);
@@ -300,9 +286,8 @@ export class App implements AfterViewInit, OnDestroy {
       // screen immediately with no user interaction.
       await this.onSimulationFileSelected(simulationFiles[0]);
     } else {
-      // Simulation ROOT files are local-only/gitignored (see .gitignore) - a
-      // fresh checkout without them still gets a default detector geometry.
-      await this.selectGeometryFile(rootFiles[0]);
+      // No bundled simulations (e.g. LFS files not pulled): still show the detector.
+      await this.ensureGeometryLoaded();
     }
   }
 
@@ -416,50 +401,24 @@ export class App implements AfterViewInit, OnDestroy {
     }
   }
 
-  onToggleGeometry(name: string): void {
-    const updated = this.geometries().map((geometry) =>
-      geometry.name === name ? { ...geometry, visible: !geometry.visible } : geometry,
-    );
-    this.geometries.set(updated);
-    const toggled = updated.find((geometry) => geometry.name === name)!;
-    this.eventDisplayService.setGeometryVisibility(name, toggled.visible);
-  }
-
-  async onGeometryFileSelected(file: GeometryFileOption): Promise<void> {
-    await this.selectGeometryFile(file);
-  }
-
-  private async selectGeometryFile(file: GeometryFileOption): Promise<void> {
-    const label = await this.loadRootGeometryFile(file);
-
-    this.selectedGeometryFile.set(file.path);
-    // Add detector geometry, ATAR LOD layers (detailed by default, proxy
-    // hidden), sensor/calorimeter core detector components, support
-    // structures, and cabling (see ImportManager.loadGeometryFromRoot()).
-    // TrackerLayers and CrystalShell default visible - these are core
-    // physics components (hermetic design). TrackerSupport and
-    // HaloInstallation default visible, matching prior behavior. Cabling
-    // defaults hidden - confirmed live to be pure engineering clutter.
-    const defaultHidden = new Set(['AtarProxy', 'Cabling']);
-    this.geometries.set([
-      { name: label, visible: true },
-      ...DETECTOR_GEOMETRY_GROUP_NAMES.map((name) => ({ name, visible: !defaultHidden.has(name) })),
-    ]);
+  /**
+   * Loads the detector geometry once. ImportManager.loadGeometryFromRoot()
+   * decides which groups start visible (Cabling and the ATAR proxy hidden).
+   */
+  private async ensureGeometryLoaded(): Promise<void> {
+    if (this.geometryLoaded || !this.geometryFile) {
+      return;
+    }
+    await this.eventDisplayService.loadRootGeometry(this.geometryFile);
+    this.geometryLoaded = true;
     // Replacing the geometry discards the old scene objects (and with them
-    // any exploded/dimmed state), so mirror that in the UI signals - and
-    // restore any event hits a layer highlight had dimmed - instead of
-    // leaving controls claiming a focus/explode/highlight that no longer exists.
+    // any exploded/dimmed state), so mirror that in the UI signals.
     this.focusedPart.set(null);
     this.resetAtarLayerView();
     // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager
-    // once loaded), not per-event, so these only need refreshing per file load.
+    // once loaded), not per-event.
     this.atarLayerCount.set(this.eventDisplayService.getAtarLayerCount());
     this.atarBoxInfo.set(this.eventDisplayService.getAtarBoxInfo());
-  }
-
-  private async loadRootGeometryFile(file: GeometryFileOption): Promise<string> {
-    await this.eventDisplayService.loadRootGeometry(file);
-    return file.label;
   }
 
   async onFileSelected(file: File): Promise<void> {
@@ -469,28 +428,9 @@ export class App implements AfterViewInit, OnDestroy {
 
   /** Loads one of the known simulation files (see assets/config/root-simulations.json) the same way a raw file-input load would. */
   async onSimulationFileSelected(file: SimulationFileOption): Promise<void> {
-    await this.ensureSimulationGeometryLoaded();
+    await this.ensureGeometryLoaded();
     await this.eventDisplayService.loadRootFile(file.path);
     await this.syncAfterEventLoad();
-  }
-
-  /**
-   * Loads the detector geometry that matches the bundled simulation files
-   * (see SIMULATION_GEOMETRY_PATH) if it isn't already the one selected -
-   * simulation files carry no geometry of their own, so without this the
-   * event would render against whatever geometry happened to be selected
-   * before (e.g. the default "PIONEER Base" geometry, or a mismatched
-   * variant), which can misplace calorimeter crystal highlighting and
-   * DTAR/halo-monitor rendering rather than simply showing nothing.
-   */
-  private async ensureSimulationGeometryLoaded(): Promise<void> {
-    if (this.selectedGeometryFile() === SIMULATION_GEOMETRY_PATH) {
-      return;
-    }
-    const geometryFile = this.geometryFiles().find((file) => file.path === SIMULATION_GEOMETRY_PATH);
-    if (geometryFile) {
-      await this.selectGeometryFile(geometryFile);
-    }
   }
 
   /** Switches to a different event within the currently loaded RNTuple file (from the toolbar's event dropdown or prev/next buttons). */

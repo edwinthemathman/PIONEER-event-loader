@@ -9,7 +9,7 @@ import {
   DoubleSide,
   Box3,
 } from 'three';
-// Same reasoning as loaders/jsroot-event-loader.ts: import from jsroot's
+// Same reasoning as loaders/rntuple-event-loader.ts: import from jsroot's
 // dedicated subpaths (not the 'jsroot' barrel, which pulls in a jsdom
 // dependency that breaks browser bundling) and suppress the missing-types
 // error jsroot's package.json doesn't publish for these subpaths.
