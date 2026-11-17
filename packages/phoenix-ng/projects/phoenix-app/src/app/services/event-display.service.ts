@@ -65,7 +65,21 @@ export class EventDisplayService {
   /** Lists the real PIONEER simulation files available under assets/files/root/simulations/ (see .gitignore - these are local-only, not committed). */
   async listRootSimulationFiles(): Promise<RootSimulationFile[]> {
     const response = await fetch('assets/config/root-simulations.json');
-    return (await response.json()) as RootSimulationFile[];
+    const bundled = (await response.json()) as RootSimulationFile[];
+    return [...bundled, ...(await this.listUserSimulationFiles())];
+  }
+
+  /** Files from a run directory mounted into the Docker image (see docker/10-user-data.sh). Absent outside Docker, which is normal. */
+  private async listUserSimulationFiles(): Promise<RootSimulationFile[]> {
+    try {
+      const response = await fetch('assets/config/user-files.json');
+      if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) {
+        return [];
+      }
+      return (await response.json()) as RootSimulationFile[];
+    } catch {
+      return [];
+    }
   }
 
   /**

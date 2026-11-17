@@ -1,0 +1,10 @@
+services:
+  pioneer-display:
+    build: .
+    image: pioneer-event-display
+    ports:
+      - "8080:80"
+    # To browse your own run, put its *_sim.root (and *_rec.root) files in a
+    # folder and mount it here, then `docker compose up`:
+    # volumes:
+    #   - ./my-run:/data:ro
