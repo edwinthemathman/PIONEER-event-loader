@@ -562,16 +562,19 @@ export class RntupleEventLoader {
         x1: number;
         y1: number;
         z1: number;
+        /** Position in the raw RNTuple field, when `hits` was filtered or reordered from it. */
+        rawIndex?: number;
       }>,
       radius?: number | ((hit: { edep?: number }) => number),
       colorOverride?: Color,
+      rawField?: string,
     ) => {
       const collectionGroup = new Group();
       collectionGroup.name = name;
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
 
-      for (const hit of hits) {
+      for (const [hitIndex, hit] of hits.entries()) {
         const points = [new Vector3(hit.x0, hit.y0, hit.z0), new Vector3(hit.x1, hit.y1, hit.z1)];
         const actualRadius = typeof radius === 'function' ? radius(hit) : radius;
         // colorOverride is used for collections where the useful signal is
@@ -583,6 +586,9 @@ export class RntupleEventLoader {
         track.userData['time'] = hit.time;
         track.userData['pdgid'] = hit.pdgid;
         track.userData['z'] = (hit.z0 + hit.z1) / 2;
+        if (rawField) {
+          track.userData['raw'] = { field: rawField, index: hit.rawIndex ?? hitIndex };
+        }
         if (hit.edep !== undefined) {
           track.userData['edep'] = hit.edep;
         }
@@ -611,6 +617,7 @@ export class RntupleEventLoader {
       const collectionGroup = new Group();
       collectionGroup.name = collectionName;
       const tracksByTrackId = new Map<number, PIMCAtar[]>();
+      const rawIndexOf = new Map(atarHits.map((hit, index) => [hit, index] as const));
 
       // Group hits by trackID
       for (const hit of atarHits) {
@@ -639,6 +646,8 @@ export class RntupleEventLoader {
           dashedLine.userData['time'] = sortedHits[0].time;
           dashedLine.userData['pdgid'] = sortedHits[0].pdgid;
           dashedLine.userData['trackID'] = trackID;
+          const raw = { field: 'atar', index: rawIndexOf.get(sortedHits[0]) };
+          dashedLine.userData['raw'] = raw;
 
           // Compute midpoint for marker position
           const midpoint = points[Math.floor(points.length / 2)];
@@ -652,6 +661,7 @@ export class RntupleEventLoader {
           marker.userData['edep'] = totalEdep;
           marker.userData['z'] = midpoint.z;
           marker.userData['trackID'] = trackID;
+          marker.userData['raw'] = raw;
 
           collectionGroup.add(dashedLine);
           collectionGroup.add(marker);
@@ -674,10 +684,10 @@ export class RntupleEventLoader {
 
     // Radius follows √(edep / reference), and the cylinder sits on the step's
     // real endpoints. ATAR hits can use raw, strip, or track mode.
-    addCollection('RNTupleTracker', trackerHits, (hit) => depositRadius(hit.edep, TRACKER_HIT_RADIUS, STEP_REFERENCE_MEV));
+    addCollection('RNTupleTracker', trackerHits, (hit) => depositRadius(hit.edep, TRACKER_HIT_RADIUS, STEP_REFERENCE_MEV), undefined, 'tracker');
 
     if (this.atarRenderMode === 'raw' || this.atarRenderMode === 'strips') {
-      addCollection('RNTupleAtar', atarHits, (hit) => depositRadius(hit.edep, ATAR_HIT_RADIUS, STEP_REFERENCE_MEV));
+      addCollection('RNTupleAtar', atarHits, (hit) => depositRadius(hit.edep, ATAR_HIT_RADIUS, STEP_REFERENCE_MEV), undefined, 'atar');
       // Strips mode draws the real strips instead (EventDisplay paints them
       // from atarStripHits below), but the step collection stays built -
       // hidden - so ATAR focus, time ranges and linking keep working.
@@ -729,6 +739,7 @@ export class RntupleEventLoader {
         const hit = buildHit(position, color.clone().multiplyScalar(CALO_MARKER_DIM), size);
         hit.userData['time'] = time;
         hit.userData['pdgid'] = pdgid;
+        hit.userData['raw'] = { field: 'calo', index: i };
         if (caloRaw.trackid?.[i] !== undefined) {
           hit.userData['trackID'] = caloRaw.trackid[i];
         }
@@ -786,7 +797,9 @@ export class RntupleEventLoader {
       // Dedicated accent colors for each upstream detector (not pdgid-based)
       const dtarColor = new Color(0xffff00); // Yellow for DTAR
       const haloColor = new Color(0xff00ff); // Magenta for halo monitor
+      const upstreamIndex = new Map(upstreamHits.map((hit, index) => [hit, index] as const));
       const formatUpstream = (h: PIMCUpstream) => ({
+        rawIndex: upstreamIndex.get(h),
         pdgid: h.fPID,
         time: h.fTime,
         trackID: h.fTID,
@@ -802,7 +815,7 @@ export class RntupleEventLoader {
       // Render DTAR hits
       if (dtarHits.length > 0) {
         const dtarHitsFormatted = dtarHits.map(formatUpstream);
-        addCollection('RNTupleDtar', dtarHitsFormatted, UPSTREAM_HIT_SIZE, dtarColor);
+        addCollection('RNTupleDtar', dtarHitsFormatted, UPSTREAM_HIT_SIZE, dtarColor, 'upstream');
         for (const hit of dtarHitsFormatted) {
           minTime = Math.min(minTime, hit.time);
           maxTime = Math.max(maxTime, hit.time);
@@ -812,7 +825,7 @@ export class RntupleEventLoader {
       // Render halo monitor hits
       if (haloHits.length > 0) {
         const haloHitsFormatted = haloHits.map(formatUpstream);
-        addCollection('RNTupleHaloMon', haloHitsFormatted, UPSTREAM_HIT_SIZE, haloColor);
+        addCollection('RNTupleHaloMon', haloHitsFormatted, UPSTREAM_HIT_SIZE, haloColor, 'upstream');
         for (const hit of haloHitsFormatted) {
           minTime = Math.min(minTime, hit.time);
           maxTime = Math.max(maxTime, hit.time);

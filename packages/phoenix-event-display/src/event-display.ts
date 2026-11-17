@@ -3,6 +3,7 @@ import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
 import { SelectionManager, HoverCallback, SelectionCallback } from './managers/selection-manager';
+import { PickManager, PickCallback, PickAnchorCallback } from './managers/pick-manager';
 import type { EventTruth, ParticleInfo } from './loaders/truth';
 import type { RecoSummary } from './loaders/rntuple-reco-loader';
 import { ImportManager } from './managers/import-manager';
@@ -101,6 +102,7 @@ export class EventDisplay {
   readonly rendererManager = new RendererManager();
   readonly controlsManager: ControlsManager;
   readonly selectionManager = new SelectionManager();
+  readonly pickManager = new PickManager();
   readonly importManager = new ImportManager();
 
   private container?: HTMLElement;
@@ -183,6 +185,13 @@ export class EventDisplay {
       this.sceneManager.getGeometryGroup(),
     ]);
 
+    this.selectionManager.onSelectionChange(({ object, instanceId, shiftKey }) => {
+      // Shift+click keeps meaning "follow this particle"; a plain click picks.
+      if (this.pickManager.active && !shiftKey) {
+        this.pickManager.select(this.sceneManager.getScene(), object, instanceId);
+      }
+    });
+
     window.addEventListener('resize', this.onWindowResize);
 
     this.animate();
@@ -208,6 +217,9 @@ export class EventDisplay {
   private animate = (): void => {
     this.animationHandle = requestAnimationFrame(this.animate);
     this.controlsManager.update();
+    if (this.container) {
+      this.pickManager.updateAnchor(this.controlsManager.getCamera(), this.container.clientWidth, this.container.clientHeight);
+    }
 
     // Update ATAR LOD throttled to every ~10 frames
     if (this.animationFrameCount % this.LOD_THROTTLE_FRAMES === 0) {
@@ -325,6 +337,7 @@ export class EventDisplay {
   }
 
   clearEvent(): void {
+    this.pickManager.clear(this.sceneManager.getScene());
     this.sceneManager.resetLitCrystals();
     this.sceneManager.clearEventData();
     this.atarStrips = new Map();
@@ -702,6 +715,30 @@ export class EventDisplay {
   /** Identity and provenance of one particle in the current event (from the loader's truth index). */
   getParticle(trackID: number): ParticleInfo | undefined {
     return (this.currentEventGroup()?.userData['particles'] as Map<number, ParticleInfo> | undefined)?.get(trackID);
+  }
+
+  /**
+   * "Search by click": while on, a plain click picks the particle hit or
+   * detector part under the cursor (highlight box + onPick result) instead of
+   * grabbing the mouse for look-around.
+   */
+  setPickMode(on: boolean): void {
+    this.pickManager.setActive(on, this.sceneManager.getScene());
+    this.controlsManager.setClickToLook(!on);
+  }
+
+  isPickMode(): boolean {
+    return this.pickManager.active;
+  }
+
+  /** Registers a callback for each pick (null when the pick is cleared). */
+  onPick(callback: PickCallback): void {
+    this.pickManager.onPick(callback);
+  }
+
+  /** Registers a callback with the on-screen point above the picked object, every time it moves (null when hidden). */
+  onPickAnchor(callback: PickAnchorCallback): void {
+    this.pickManager.onAnchor(callback);
   }
 
   /** Registers a callback for clicks on the 3D view - see SelectionManager.onSelectionChange(). */

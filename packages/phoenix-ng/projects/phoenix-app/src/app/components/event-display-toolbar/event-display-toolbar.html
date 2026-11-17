@@ -211,6 +211,33 @@
 
         @case ('inspect') {
           <section class="panel-section">
+            <h4>Search</h4>
+            <button type="button" class="pick-button" [class.active]="pickMode" (click)="onPickModeToggle()">
+              {{ pickMode ? 'Cancel search (Esc)' : 'Search by particle or part' }}
+            </button>
+            @if (pickMode) {
+              <p class="hint">Click a particle, hit or detector part in the 3D view.</p>
+            }
+            @if (pickResult; as pick) {
+              <div class="pick-card">
+                <strong>{{ pick.title }}</strong>
+                <dl>
+                  @for (row of pick.details; track row[0]) {
+                    <dt>{{ row[0] }}</dt>
+                    <dd>{{ row[1] }}</dd>
+                  }
+                </dl>
+                @if (pick.kind === 'event' && pick.raw) {
+                  <p class="hint">Highlighted in the raw data below.</p>
+                } @else if (pick.kind === 'event') {
+                  <p class="hint">A derived overlay object, so it has no single raw record.</p>
+                } @else if (pick.kind === 'geometry') {
+                  <p class="hint">Detector geometry has no event record; this is its TGeo node.</p>
+                }
+              </div>
+            }
+          </section>
+          <section class="panel-section">
             <h4>Raw data</h4>
             @if (eventKeys.length) {
               <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide raw data' : 'Show raw data' }}</button>

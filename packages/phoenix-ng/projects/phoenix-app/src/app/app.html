@@ -5,6 +5,12 @@
 @if (uiVisible()) {
 <div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release · Shift+click a hit to follow its particle</div>
 
+@if (pickLabel(); as point) {
+  @if (pickResult(); as pick) {
+    <div class="pick-label" [style.left.px]="point.x" [style.top.px]="point.y">{{ pick.title }}</div>
+  }
+}
+
 @if (hoveredParticle(); as info) {
   <div class="particle-tooltip" [style.left.px]="hoverPosition().x + 12" [style.top.px]="hoverPosition().y + 12">
     <div class="particle-tooltip-subsystem">{{ info.label }}</div>
@@ -37,6 +43,9 @@
   [eventKeys]="eventKeys()"
   [currentEventIndex]="currentEventIndex()"
   [inspectorOpen]="inspectorOpen()"
+  [pickMode]="pickMode()"
+  [pickResult]="pickResult()"
+  (pickModeToggled)="onPickModeToggled($event)"
   [timeRange]="eventTimeRange()"
   [timeCutoff]="eventTimeCutoff()"
   [timeSeries]="eventTimeSeries()"
@@ -90,6 +99,7 @@
       [eventKey]="eventKeys()[currentEventIndex()]"
       [eventData]="inspectedEventData()"
       [loading]="inspectorLoading()"
+      [focus]="inspectorFocus()"
     ></lib-data-inspector-panel>
   }
 

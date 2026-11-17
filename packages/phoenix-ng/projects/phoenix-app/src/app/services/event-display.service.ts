@@ -4,6 +4,8 @@ import {
   RntupleEventLoader,
   isRNTupleFile,
   HoverCallback,
+  PickAnchorCallback,
+  PickCallback,
   CrystalEnergy,
   AtarRenderMode,
   SelectionCallback,
@@ -251,6 +253,19 @@ export class EventDisplayService {
 
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
+  }
+
+  /** "Search by click": while on, a plain click picks a particle hit or detector part instead of grabbing the mouse. */
+  setPickMode(on: boolean): void {
+    this.getEventDisplay().setPickMode(on);
+  }
+
+  onPick(callback: PickCallback): void {
+    this.getEventDisplay().onPick(callback);
+  }
+
+  onPickAnchor(callback: PickAnchorCallback): void {
+    this.getEventDisplay().onPickAnchor(callback);
   }
 
   onSelect(callback: SelectionCallback): void {

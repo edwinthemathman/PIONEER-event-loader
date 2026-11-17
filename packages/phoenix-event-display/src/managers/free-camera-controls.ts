@@ -23,6 +23,8 @@ const MAX_DELTA_SECONDS = 0.1;
  */
 export class FreeCameraControls {
   enabled = true;
+  /** When false a plain click does not grab or release the mouse (used while picking). */
+  clickToLook = true;
   moveSpeed: number;
   private readonly lookSensitivity: number;
   private readonly camera: Camera;
@@ -39,7 +41,7 @@ export class FreeCameraControls {
   private readonly onClick = (event: MouseEvent): void => {
     // Shift+click is reserved for picking (following a particle - see
     // EventDisplay.onSelect()), so it must not grab or release the pointer.
-    if (event.shiftKey) {
+    if (event.shiftKey || !this.clickToLook) {
       return;
     }
     if (this.locked) {

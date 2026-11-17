@@ -8,6 +8,8 @@ import {
   PDGID_COLORS,
   isNeutrino,
   particleLabel,
+  PickResult,
+  RawRef,
   resolveHoverInfo,
 } from 'phoenix-event-display';
 import {
@@ -185,6 +187,11 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly eventKeys = signal<string[]>([]);
   protected readonly currentEventIndex = signal(0);
   protected readonly inspectorOpen = signal(false);
+  /** "Search by particle or part": armed, what the last click picked, the raw record to show, and where to draw its label. */
+  protected readonly pickMode = signal(false);
+  protected readonly pickResult = signal<PickResult | null>(null);
+  protected readonly inspectorFocus = signal<RawRef | null>(null);
+  protected readonly pickLabel = signal<{ x: number; y: number } | null>(null);
   protected readonly inspectedEventData = signal<Record<string, unknown> | null>(null);
   // Reading every field (atar alone can be 1000+ hits) is much slower than
   // the tracker-only read the 3D view uses - can take several seconds - so
@@ -272,6 +279,15 @@ export class App implements AfterViewInit, OnDestroy {
       const trackID = object ? resolveHoverInfo(object, instanceId)?.trackID : undefined;
       this.followTrack(trackID ?? null);
     });
+    this.eventDisplayService.onPick((result) => {
+      this.pickResult.set(result);
+      this.inspectorFocus.set(result?.raw ?? null);
+      // A picked event object points at a raw record, so open the raw data on it.
+      if (result?.raw && !this.inspectorOpen()) {
+        void this.onInspectorToggled();
+      }
+    });
+    this.eventDisplayService.onPickAnchor((point) => this.pickLabel.set(point));
     window.addEventListener('keydown', this.onKeyDown);
 
     const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
@@ -297,10 +313,25 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && this.followedParticle()) {
+    if (event.key !== 'Escape') {
+      return;
+    }
+    if (this.pickMode()) {
+      this.onPickModeToggled(false);
+    } else if (this.followedParticle()) {
       this.followTrack(null);
     }
   };
+
+  onPickModeToggled(on: boolean): void {
+    this.eventDisplayService.setPickMode(on);
+    this.pickMode.set(on);
+    if (!on) {
+      this.pickResult.set(null);
+      this.inspectorFocus.set(null);
+      this.pickLabel.set(null);
+    }
+  }
 
   /** Follows one particle (by Geant4 trackID) across all detectors, or stops following with null. */
   followTrack(trackID: number | null): void {

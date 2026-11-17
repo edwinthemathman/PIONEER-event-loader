@@ -379,6 +379,9 @@ export class ImportManager {
     // local transform copied over so the shape ends up in the right place
     // relative to its parent.
     result.name = node.name;
+    // renameAllMatching() later folds sibling volumes under shared group names
+    // (Cabling, TrackerLayers...); keep the real TGeo name for the Inspect tab.
+    result.userData['tgeoName'] = node.name;
     result.position.set(node.position.x, node.position.y, node.position.z);
     result.quaternion.set(node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w);
     result.scale.set(node.scale.x, node.scale.y, node.scale.z);

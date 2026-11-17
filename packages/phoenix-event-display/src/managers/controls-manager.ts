@@ -50,6 +50,16 @@ export class ControlsManager {
     }
   }
 
+  /** Whether a plain click grabs the mouse for look-around. Off while picking, so a click picks instead. */
+  setClickToLook(enabled: boolean): void {
+    if (this.controls) {
+      this.controls.clickToLook = enabled;
+    }
+    if (!enabled && typeof document !== 'undefined' && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+  }
+
   resetCamera(): void {
     const [x, y, z] = DEFAULT_CAMERA.position;
     this.camera.position.set(x, y, z);

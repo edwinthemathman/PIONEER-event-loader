@@ -270,23 +270,24 @@ export function buildTruthCollection(
   const primary = init[0];
   if (primary) {
     const vertex = buildHit(new Vector3(primary.vtx_x, primary.vtx_y, primary.vtx_z), colorFor(primary.pdgid), VERTEX_RADIUS);
-    tag(vertex, { time: primary.time, pdgid: primary.pdgid, trackID: 1, truthKind: 'primary vertex' });
+    tag(vertex, { time: primary.time, pdgid: primary.pdgid, trackID: 1, truthKind: 'primary vertex', raw: { field: 'init', index: 0 } });
     group.add(vertex);
   }
 
-  for (const decay of decays) {
+  for (const [decayIndex, decay] of decays.entries()) {
+    const raw = { field: 'decay', index: decayIndex };
     const position = new Vector3(decay.posX, decay.posY, decay.posZ);
     const mother = particles.get(decay.motherTID);
     const motherColor = colorFor(decay.motherPDGID);
 
     if (mother && mother.birthPos.distanceTo(position) > 1e-6) {
       const link = buildDashedTrack([mother.birthPos, position], motherColor, 0.4, 0.25);
-      tag(link, { time: mother.birthTime, pdgid: decay.motherPDGID, trackID: decay.motherTID, truthKind: 'truth path' });
+      tag(link, { time: mother.birthTime, pdgid: decay.motherPDGID, trackID: decay.motherTID, truthKind: 'truth path', raw });
       group.add(link);
     }
 
     const vertex = buildHit(position, motherColor, VERTEX_RADIUS);
-    tag(vertex, { time: decay.time, pdgid: decay.motherPDGID, trackID: decay.motherTID, truthKind: 'decay vertex' });
+    tag(vertex, { time: decay.time, pdgid: decay.motherPDGID, trackID: decay.motherTID, truthKind: 'decay vertex', raw });
     group.add(vertex);
 
     decay.daughterTID.forEach((tid, k) => {
@@ -297,7 +298,7 @@ export function buildTruthCollection(
         return;
       }
       const arrow = buildArrow(position, new Vector3(mom.fX, mom.fY, mom.fZ), arrowLength(magnitude(mom)), colorFor(pdgid));
-      tag(arrow, { time: decay.time, pdgid, trackID: tid, momentum: magnitude(mom), truthKind: 'momentum' });
+      tag(arrow, { time: decay.time, pdgid, trackID: tid, momentum: magnitude(mom), truthKind: 'momentum', raw });
       group.add(arrow);
     });
   }
@@ -329,7 +330,7 @@ export function buildTrajectoryCollection(
   group.add(soft);
 
   let drawn = 0;
-  for (const track of tracks) {
+  for (const [trackIndex, track] of tracks.entries()) {
     const steps = track.post_x?.length ?? 0;
     if (steps === 0) {
       continue;
@@ -357,6 +358,7 @@ export function buildTrajectoryCollection(
     line.userData['time'] = track.pre_time;
     line.userData['pdgid'] = track.pdgid;
     line.userData['trackID'] = track.trackID;
+    line.userData['raw'] = { field: 'track', index: trackIndex };
     line.userData['stepTimes'] = stepTimes;
     line.userData['pathLength'] = path;
     if (track.parentProcess >= 0) {

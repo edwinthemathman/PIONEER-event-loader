@@ -7,10 +7,11 @@ import {
   OnChanges,
   OnDestroy,
   Output,
+  SimpleChanges,
   ViewChild,
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
-import { AtarRenderMode, HEAT_STOPS } from 'phoenix-event-display';
+import { AtarRenderMode, HEAT_STOPS, PickResult } from 'phoenix-event-display';
 
 /** The ROOT geometry file the app loads (see assets/config/root-geometries.json). */
 export interface GeometryFileOption {
@@ -118,6 +119,10 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() eventKeys: string[] = [];
   @Input() currentEventIndex = 0;
   @Input() inspectorOpen = false;
+  /** Whether "Search by particle or part" is armed (a click in the 3D view picks). */
+  @Input() pickMode = false;
+  /** What the last pick landed on - shown as a details card in the Inspect tab. */
+  @Input() pickResult: PickResult | null = null;
   /** Real time range (ns) of the currently loaded event, if its loader reported one (currently only RNTuple data does) - null hides the scrubber. */
   @Input() timeRange: { min: number; max: number } | null = null;
   @Input() timeCutoff: number | null = null;
@@ -178,6 +183,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() atarProjectionToggled = new EventEmitter<void>();
   @Output() bloomToggled = new EventEmitter<boolean>();
   @Output() followCleared = new EventEmitter<void>();
+  @Output() pickModeToggled = new EventEmitter<boolean>();
   @Output() overlayToggled = new EventEmitter<{ overlay: OverlayName; visible: boolean }>();
   @Output() speciesVisibilityChanged = new EventEmitter<{ pdgid: number; visible: boolean }>();
 
@@ -323,8 +329,16 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     this.drawHistogram();
   }
 
-  ngOnChanges(): void {
+  ngOnChanges(changes: SimpleChanges): void {
     this.drawHistogram();
+    // A fresh pick is the answer to "what is this?", so show it.
+    if (changes['pickResult'] && this.pickResult && this.activeTab !== 'inspect') {
+      this.activeTab = 'inspect';
+    }
+  }
+
+  onPickModeToggle(): void {
+    this.pickModeToggled.emit(!this.pickMode);
   }
 
   ngOnDestroy(): void {

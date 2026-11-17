@@ -81,3 +81,9 @@
 .leaf.error .value {
   color: #ff9a6a;
 }
+
+/* The record a click in the 3D view pointed at. */
+.focused {
+  background: rgba(255, 224, 102, 0.16);
+  box-shadow: inset 2px 0 0 #ffe066;
+}

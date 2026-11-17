@@ -231,6 +231,25 @@ describe('RntupleEventLoader', () => {
     expect(trackerGroup.children.map((t) => t.userData['pdgid'])).toEqual([-11, -13]);
   });
 
+  it('records which raw RNTuple record each hit came from', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/20');
+
+    const raw = (name: string) => group.children.find((child) => child.name === name)!.children.map((c) => c.userData['raw']);
+    expect(raw('RNTupleTracker')).toEqual([
+      { field: 'tracker', index: 0 },
+      { field: 'tracker', index: 1 },
+    ]);
+    expect(raw('RNTupleAtar')).toEqual([
+      { field: 'atar', index: 0 },
+      { field: 'atar', index: 1 },
+    ]);
+    expect(raw('RNTupleCalo').every((r) => r.field === 'calo' && Number.isInteger(r.index))).toBe(true);
+    const truth = group.children.find((child) => child.name === 'RNTupleTruth')!;
+    expect(truth.children.some((c) => c.userData['truthKind'] === 'decay vertex' && c.userData['raw'].field === 'decay')).toBe(true);
+  });
+
   it('builds a RNTupleAtar group with one track per atar hit', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);

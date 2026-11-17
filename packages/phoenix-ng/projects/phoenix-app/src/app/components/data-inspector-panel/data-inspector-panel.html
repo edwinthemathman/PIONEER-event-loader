@@ -7,35 +7,35 @@
       <div class="empty">No event loaded.</div>
     } @else {
       @for (entry of rootEntries(); track entry.key) {
-        <ng-container *ngTemplateOutlet="node; context: { $implicit: entry.value, key: entry.key, depth: 0 }"></ng-container>
+        <ng-container *ngTemplateOutlet="node; context: { $implicit: entry.value, key: entry.key, depth: 0, path: entry.key }"></ng-container>
       }
     }
   </div>
 </div>
 
-<ng-template #node let-value let-key="key" let-depth="depth">
+<ng-template #node let-value let-key="key" let-depth="depth" let-path="path">
   @if (isError(value)) {
     <div class="leaf error" [style.paddingLeft.px]="depth * 12">
       <span class="key">{{ key }}</span><span class="colon">:</span>
       <span class="value">⚠ couldn't read this field</span>
     </div>
   } @else if (isExpandable(value)) {
-    <details class="node" [style.paddingLeft.px]="depth * 12" [open]="depth < 1">
+    <details class="node" [class.focused]="isFocused(path)" [style.paddingLeft.px]="depth * 12" [open]="depth < 1 || onFocusPath(path)">
       <summary>
         <span class="key">{{ key }}</span>
         <span class="hint">{{ typeHint(value) }}</span>
       </summary>
-      @for (child of entriesOf(value); track child.key) {
-        <ng-container *ngTemplateOutlet="node; context: { $implicit: child.value, key: child.key, depth: depth + 1 }"></ng-container>
+      @for (child of entriesOf(value, path); track child.key) {
+        <ng-container *ngTemplateOutlet="node; context: { $implicit: child.value, key: child.key, depth: depth + 1, path: path + '/' + child.key }"></ng-container>
       }
-      @if (truncatedCount(value) > 0) {
+      @if (truncatedCount(value, path) > 0) {
         <div class="truncated" [style.paddingLeft.px]="(depth + 1) * 12">
-          … {{ truncatedCount(value) }} more (showing first {{ maxChildren }})
+          … {{ truncatedCount(value, path) }} more (showing first {{ maxChildren }})
         </div>
       }
     </details>
   } @else {
-    <div class="leaf" [style.paddingLeft.px]="depth * 12">
+    <div class="leaf" [class.focused]="isFocused(path)" [style.paddingLeft.px]="depth * 12">
       <span class="key">{{ key }}</span><span class="colon">:</span>
       <span class="value">{{ formatLeaf(value) }}</span>
     </div>
