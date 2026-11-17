@@ -12,8 +12,8 @@ You need [Docker](https://docs.docker.com/get-docker/) and
 [Git LFS](https://git-lfs.com) (the bundled simulation files are stored in LFS).
 
 ```bash
-git clone https://github.com/edwinthemathman/physics-uw.git
-cd physics-uw
+git clone https://github.com/edwinthemathman/PIONEER-event-loader.git
+cd PIONEER-event-loader
 git lfs pull            # fetches the ~95 MB of bundled simulation files
 docker compose up       # first build takes a few minutes
 ```
