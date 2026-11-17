@@ -124,10 +124,8 @@ export class ImportManager {
     // geometry renders 10x smaller (and 10x closer to the origin, since
     // scale multiplies descendant transforms too) than the mm-scale hit
     // data it's overlaid with - also independently confirmed by PIONEER's
-    // own reference notebook (packages/phoenix-pioneer/
-    // alter-geometry-for-display/alter-geometry-for-display.ipynb), which
-    // manually divides raw hit positions by 10 before plotting them
-    // against ROOT geometry for exactly this reason. Scaling the whole
+    // own display notebook, which manually divides raw hit positions by 10
+    // before plotting them against ROOT geometry for exactly this reason. Scaling the whole
     // tree here once, before any bounding-box computation runs on it
     // below, corrects every descendant's position AND size in one step.
     const ROOT_CM_TO_MM = 10;

@@ -1,5 +1,0 @@
-
-/decay/pienu_incl
-/output/FileName ./pienu_sim
-/control/execute config.mac
-/run/beamOn 1000000

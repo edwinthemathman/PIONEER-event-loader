@@ -222,9 +222,8 @@ function isHaloMonitorHit(fVID: number): boolean {
 }
 
 // Rough PDGID -> color mapping for the particles that actually show up in
-// PIONEER's Michel/pienu samples (matches the color choices used in the
-// reference notebook, packages/phoenix-pioneer/alter-geometry-for-display/
-// alter-geometry-for-display.ipynb). Anything else falls back to the
+// PIONEER's Michel/pienu samples (matching the colours PIONEER's own display
+// notebook uses). Anything else falls back to the
 // collection's default color.
 export const PDGID_COLORS: Record<number, string> = {
   211: '#f54927',
