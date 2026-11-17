@@ -207,6 +207,15 @@ export class EventDisplayService {
     this.getEventDisplay().resetCamera();
   }
 
+  /** Shows or hides one named detector group (TrackerLayers, CrystalShell, Cabling, ...). */
+  setGeometryVisibility(name: string, visible: boolean): void {
+    this.getEventDisplay().setGeometryVisibility(name, visible);
+  }
+
+  setAtarVisible(visible: boolean): void {
+    this.getEventDisplay().setAtarVisible(visible);
+  }
+
   focusOnPart(part: string, allGeometryGroupNames: string[]): void {
     this.getEventDisplay().focusOnPart(part, allGeometryGroupNames);
   }

@@ -234,6 +234,8 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly recoState = signal<RecoState | null>(null);
   protected readonly showReco = signal(false);
   protected readonly atarHighlightedLayer = signal<number | null>(null);
+  /** Detector parts the user has hidden; Cabling starts hidden, as ImportManager loads it. */
+  protected readonly hiddenParts = signal<string[]>(['Cabling']);
   protected readonly atarLayerCount = signal(0);
   protected readonly atarBoxInfo = signal<{
     min: { x: number; y: number; z: number };
@@ -387,6 +389,15 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventDisplayService.setAtarHighlightedLayer(null);
   }
 
+  onPartToggled(part: { id: string; visible: boolean }): void {
+    this.hiddenParts.update((hidden) => [...hidden.filter((id) => id !== part.id), ...(part.visible ? [] : [part.id])]);
+    if (part.id === 'Atar') {
+      this.eventDisplayService.setAtarVisible(part.visible);
+    } else {
+      this.eventDisplayService.setGeometryVisibility(part.id, part.visible);
+    }
+  }
+
   onAtarHighlightedLayerChanged(index: number | null): void {
     this.atarHighlightedLayer.set(index);
     this.eventDisplayService.setAtarHighlightedLayer(index);
@@ -438,6 +449,7 @@ export class App implements AfterViewInit, OnDestroy {
     // Replacing the geometry discards the old scene objects (and with them
     // any dimmed state), so mirror that in the UI signals.
     this.focusedPart.set(null);
+    this.hiddenParts.set(['Cabling']);
     this.resetAtarLayerView();
     // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager
     // once loaded), not per-event.

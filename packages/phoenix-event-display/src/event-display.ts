@@ -934,6 +934,25 @@ export class EventDisplay {
   }
 
   /**
+   * Shows or hides the whole ATAR (detailed model and far-away proxy together).
+   * Showing it hands control back to the distance-based LOD.
+   */
+  setAtarVisible(visible: boolean): void {
+    if (!visible) {
+      for (const name of ['AtarDetailed', 'AtarProxy']) {
+        const node = this.sceneManager.findObjectByName(name);
+        if (node) {
+          node.visible = false;
+        }
+      }
+      this.atarLodManualOverride = true;
+      return;
+    }
+    this.atarLodManualOverride = false;
+    this.updateAtarLod();
+  }
+
+  /**
    * Called when the user manually toggles geometry visibility, marks the
    * ATAR LOD as manually overridden so updateAtarLod() won't fight the user's choice.
    */

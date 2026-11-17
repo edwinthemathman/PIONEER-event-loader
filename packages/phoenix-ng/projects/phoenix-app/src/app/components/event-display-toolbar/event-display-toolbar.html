@@ -94,6 +94,23 @@
               <button type="button" [class.active]="focusedPart === 'HaloMonitor'" (click)="onFocusPart('HaloMonitor')">Halo Monitor</button>
             </div>
           </section>
+          <section class="panel-section">
+            <h4>Show / hide parts</h4>
+            @if (focusedPart) {
+              <p class="hint">Press Reset camera to choose parts again.</p>
+            }
+            @for (part of parts; track part.id) {
+              <label class="overlay-toggle">
+                <input
+                  type="checkbox"
+                  [checked]="!hiddenParts.includes(part.id)"
+                  [disabled]="!!focusedPart"
+                  (change)="onPartToggle(part.id, $event)"
+                />
+                {{ part.label }}
+              </label>
+            }
+          </section>
           @if (caloSummary) {
             <section class="panel-section">
               <h4>Calorimeter</h4>

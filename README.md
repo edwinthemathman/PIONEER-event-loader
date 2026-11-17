@@ -63,6 +63,7 @@ timeline**. Every control, briefly:
 
 - **Reset camera** and **Speed** – re-frame everything; set how fast `W A S D` flies.
 - **Zoom to a detector part** – *ATAR*, *Tracker*, *Calorimeter* or *Halo Monitor* isolates that detector, hides the others, magnifies it and frames its hits.
+- **Show / hide parts** – tick boxes for the ATAR, tracker, calorimeter crystals, tracker support, halo monitor, DTAR, cabling (off by default) and the beam-axis line. Disabled while a part is zoomed; **Reset camera** brings it back.
 - **Calorimeter** – how many crystals lit up and the total energy, with a colour scale; **Glow** adds a bloom to the lit crystals.
 
 ### Overlays tab

@@ -144,6 +144,20 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   /** Name of the currently-focused detector part ('Atar'/'Tracker'/'Calorimeter'/'HaloMonitor'), or null - drives the active-button highlight. */
   @Input() focusedPart: string | null = null;
   @Input() caloSummary: CaloSummary | null = null;
+  /** Ids of the detector parts the user has hidden (see `parts`). */
+  @Input() hiddenParts: string[] = [];
+  /** Detector parts that can be shown or hidden; `id` is the geometry group name ('Atar' covers the detailed and far-away models). */
+  protected readonly parts = [
+    { id: 'Atar', label: 'ATAR' },
+    { id: 'TrackerLayers', label: 'Tracker' },
+    { id: 'CrystalShell', label: 'Calorimeter crystals' },
+    { id: 'TrackerSupport', label: 'Tracker support' },
+    { id: 'HaloInstallation', label: 'Halo monitor' },
+    { id: 'Dtar', label: 'DTAR' },
+    { id: 'Cabling', label: 'Cabling' },
+    { id: 'AtarCenterLine', label: 'Beam axis line' },
+  ];
+  @Output() partToggled = new EventEmitter<{ id: string; visible: boolean }>();
   @Input() bloomEnabled = true;
   @Input() followedParticle: FollowedParticle | null = null;
   @Input() eventBadge: EventBadge | null = null;
@@ -166,6 +180,11 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   @Output() resetCamera = new EventEmitter<void>();
   @Output() focusPart = new EventEmitter<string>();
+
+  onPartToggle(id: string, event: Event): void {
+    this.partToggled.emit({ id, visible: (event.target as HTMLInputElement).checked });
+  }
+
   @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
   @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
   @Output() slowMotionToggled = new EventEmitter<boolean>();

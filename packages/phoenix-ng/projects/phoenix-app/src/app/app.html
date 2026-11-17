@@ -57,6 +57,8 @@
   [playbackSpeedMultiplier]="playbackSpeedMultiplier()"
   [slowMotion]="slowMotion()"
   [focusedPart]="focusedPart()"
+  [hiddenParts]="hiddenParts()"
+  (partToggled)="onPartToggled($event)"
   [caloSummary]="caloSummary()"
   [bloomEnabled]="bloomEnabled()"
   [followedParticle]="followedParticle()"
