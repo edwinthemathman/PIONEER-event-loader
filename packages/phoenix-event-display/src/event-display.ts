@@ -21,6 +21,9 @@ import {
 import { LayerStop, applyExplode, makeExplodeOffset, restoreExplode } from './helpers/atar-explode';
 import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
 
+/** Exploded ATAR hits stretch along z by the explode factor, but never more than this. */
+const ATAR_HIT_STRETCH_MAX = 5;
+
 /** Event-data collections that take part in layer highlighting and particle-follow dimming. */
 const EMPHASIS_COLLECTIONS = [
   'RNTupleTracker',
@@ -670,7 +673,7 @@ export class EventDisplay {
       }
       return false;
     };
-    applyExplode(eventData, makeExplodeOffset(stops), { factor: this.atarExplodeScale, applies: inAtarCollection });
+    applyExplode(eventData, makeExplodeOffset(stops), { factor: Math.min(this.atarExplodeScale, ATAR_HIT_STRETCH_MAX), applies: inAtarCollection });
   }
 
   getAtarExploded(): boolean {
