@@ -83,23 +83,25 @@
   (atarExplodedChanged)="onAtarExplodedChanged($event)"
   (atarHighlightedLayerChanged)="onAtarHighlightedLayerChanged($event)"
   (atarProjectionToggled)="onAtarProjectionToggled()"
-></lib-event-display-toolbar>
+>
+  @if (inspectorOpen()) {
+    <lib-data-inspector-panel
+      inspector-panel
+      [eventKey]="eventKeys()[currentEventIndex()]"
+      [eventData]="inspectedEventData()"
+      [loading]="inspectorLoading()"
+    ></lib-data-inspector-panel>
+  }
 
-@if (inspectorOpen()) {
-  <lib-data-inspector-panel
-    [eventKey]="eventKeys()[currentEventIndex()]"
-    [eventData]="inspectedEventData()"
-    [loading]="inspectorLoading()"
-  ></lib-data-inspector-panel>
-}
-
-@if (atarProjectionOpen()) {
-  <lib-atar-projection-panel
-    [eventKey]="eventKeys()[currentEventIndex()]"
-    [eventData]="inspectedEventData()"
-    [atarBox]="atarBoxInfo()"
-    [loading]="inspectorLoading()"
-    [stripMode]="atarRenderMode() === 'strips'"
-  ></lib-atar-projection-panel>
-}
+  @if (atarProjectionOpen()) {
+    <lib-atar-projection-panel
+      atar-panel
+      [eventKey]="eventKeys()[currentEventIndex()]"
+      [eventData]="inspectedEventData()"
+      [atarBox]="atarBoxInfo()"
+      [loading]="inspectorLoading()"
+      [stripMode]="atarRenderMode() === 'strips'"
+    ></lib-atar-projection-panel>
+  }
+</lib-event-display-toolbar>
 }

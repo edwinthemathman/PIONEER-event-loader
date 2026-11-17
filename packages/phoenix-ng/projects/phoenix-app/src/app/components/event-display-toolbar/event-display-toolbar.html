@@ -1,94 +1,6 @@
 <div class="toolbar">
-  <div class="toolbar-section">
-    <button type="button" (click)="onResetCamera()">Reset camera</button>
-
-    <div class="focus-group" role="group" aria-label="Focus on detector part">
-      <button type="button" [class.active]="focusedPart === 'Atar'" (click)="onFocusPart('Atar')">ATAR</button>
-      <button type="button" [class.active]="focusedPart === 'Tracker'" (click)="onFocusPart('Tracker')">Tracker</button>
-      <button type="button" [class.active]="focusedPart === 'Calorimeter'" (click)="onFocusPart('Calorimeter')">Calorimeter</button>
-      <button type="button" [class.active]="focusedPart === 'HaloMonitor'" (click)="onFocusPart('HaloMonitor')">Halo Monitor</button>
-    </div>
-
-      <label class="speed-control">
-        Camera speed
-        <input
-          type="range"
-          min="0"
-          max="1000"
-          step="1"
-          [value]="cameraMoveSpeed"
-          (change)="onCameraMoveSpeedChange($event)"
-        />
-        <input
-          class="speed-number"
-          type="number"
-          min="0"
-          max="1000"
-          step="1"
-          aria-label="Camera speed"
-          [value]="cameraMoveSpeed"
-          (change)="onCameraMoveSpeedChange($event)"
-        />
-      </label>
-  </div>
-
-  @if (focusedPart === 'Atar' && atarLayerCount > 0) {
-    <div class="toolbar-section">
-      <label class="explode-toggle">
-        <input type="checkbox" [checked]="atarExploded" (change)="onAtarExplodedChange($event)" />
-        Explode layers
-      </label>
-
-      <label class="speed-control">
-        Layer {{ atarHighlightedLayer === null ? 'All' : atarHighlightedLayer }}
-        <input
-          type="range"
-          min="0"
-          [max]="atarLayerCount - 1"
-          step="1"
-          [value]="atarHighlightedLayer ?? 0"
-          (input)="onAtarHighlightedLayerInput($event)"
-        />
-      </label>
-      <button type="button" (click)="onAtarHighlightedLayerReset()" [disabled]="atarHighlightedLayer === null">All layers</button>
-    </div>
-  }
-
-  <div class="toolbar-section">
-    @if (eventKeys.length > 0) {
-      <label class="atar-mode-toggle">
-        ATAR mode
-        <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
-          <option value="raw">Raw hits</option>
-          <option value="track">Inferred tracks</option>
-          <option value="strips">Real strips (48 planes × 100)</option>
-        </select>
-      </label>
-
-      <label class="speed-control">
-        Playback speed
-        <input
-          type="range"
-          min="0.01"
-          max="5"
-          step="0.01"
-          [value]="playbackSpeedMultiplier"
-          (change)="onPlaybackSpeedMultiplierChange($event)"
-        />
-        <input
-          class="speed-number"
-          type="number"
-          min="0.01"
-          max="5"
-          step="0.01"
-          aria-label="Playback speed"
-          [value]="playbackSpeedMultiplier"
-          (change)="onPlaybackSpeedMultiplierChange($event)"
-        />
-        <span>{{ (playbackSpeedMultiplier * 100) | number: '1.0-0' }}%</span>
-      </label>
-    }
-
+  <!-- Top bar: what to look at -->
+  <header class="topbar">
     @if (simulationFiles.length) {
       <label class="geometry-file-select">
         Simulation
@@ -101,14 +13,14 @@
       </label>
     }
 
-    <label class="file-input">
-      Load event file
+    <label class="file-input" title="Open your own *_sim.root (a *_rec.root next to it is paired automatically when loaded from a URL)">
+      Open file
       <input type="file" accept=".root" (change)="onFileInputChange($event)" />
     </label>
 
     @if (eventKeys.length) {
       <div class="event-select">
-        <button type="button" class="event-nav" (click)="onPrevEvent()" [disabled]="currentEventIndex === 0">‹</button>
+        <button type="button" class="event-nav" aria-label="Previous event" (click)="onPrevEvent()" [disabled]="currentEventIndex === 0">‹</button>
         <label>
           Event {{ currentEventIndex + 1 }} / {{ eventKeys.length }}
           <select [value]="currentEventIndex" (change)="onEventIndexChange($event)">
@@ -117,9 +29,7 @@
             }
           </select>
         </label>
-        <button type="button" class="event-nav" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
-        <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide data' : 'Show data' }}</button>
-        <button type="button" (click)="onAtarProjectionToggled()">{{ atarProjectionOpen ? 'Hide ATAR plots' : 'ATAR plots' }}</button>
+        <button type="button" class="event-nav" aria-label="Next event" (click)="onNextEvent()" [disabled]="currentEventIndex === eventKeys.length - 1">›</button>
       </div>
     }
 
@@ -130,31 +40,6 @@
           <span class="event-flag">{{ flag }}</span>
         }
       </span>
-      <label class="overlay-toggle" title="MC-truth decay tree: vertices, truth paths, daughter momenta (neutrinos dashed), positron stop">
-        <input type="checkbox" [checked]="showTruth" (change)="onOverlayChange('truth', $event)" />
-        Truth
-      </label>
-    }
-    @if (hasTrajectories) {
-      <label class="overlay-toggle" title="Full per-step Geant4 trajectories (this file was simulated with SaveTrack)">
-        <input type="checkbox" [checked]="showTrajectories" (change)="onOverlayChange('trajectories', $event)" />
-        Trajectories
-      </label>
-      <label class="overlay-toggle" title="Also show soft (<1 MeV) electron/photon shower debris">
-        <input type="checkbox" [checked]="showAllSecondaries" (change)="onOverlayChange('secondaries', $event)" />
-        All secondaries
-      </label>
-    }
-
-    @if (recoState) {
-      <label
-        class="overlay-toggle"
-        title="PIONEER's own reconstruction (Gaudi fast response + tracklet/cluster reco) from the paired *_rec.root, drawn as outlines over the truth"
-      >
-        <input type="checkbox" [checked]="showReco" [disabled]="!recoState.reconstructed" (change)="onOverlayChange('reco', $event)" />
-        Reco
-      </label>
-      <span class="reco-chip" [class.reco-missing]="!recoState.reconstructed" [title]="recoState.title">{{ recoState.text }}</span>
     }
 
     @if (followedParticle) {
@@ -163,30 +48,211 @@
         <button type="button" aria-label="Stop following" (click)="followCleared.emit()">✕</button>
       </span>
     }
+  </header>
 
-    @if (caloSummary) {
-      <div
-        class="calo-legend"
-        title="Calorimeter crystals lit by this event's showers, colored by summed energy deposit (log scale). Each crystal lights up when its shower arrives during playback."
-      >
-        <span class="calo-legend-title">Calo {{ caloSummary.crystals }} crystals · {{ caloSummary.totalEdep | number: '1.0-1' }} MeV</span>
-        <span class="calo-scale">
-          <span class="calo-scale-end">{{ caloSummary.minEdep | number: '1.0-1' }}</span>
-          <span class="calo-scale-bar" [style.background]="heatGradient"></span>
-          <span class="calo-scale-end">{{ caloSummary.maxEdep | number: '1.0-1' }} MeV</span>
-        </span>
-        <label class="bloom-toggle">
-          <input type="checkbox" [checked]="bloomEnabled" (change)="onBloomChange($event)" />
-          Glow
-        </label>
-      </div>
-    }
+  <!-- Side panel: how to look at it, one tab per task -->
+  <aside class="sidepanel">
+    <nav class="tabs" role="tablist" aria-label="Controls">
+      @for (tab of tabs; track tab.id) {
+        <button
+          type="button"
+          role="tab"
+          [class.active]="activeTab === tab.id"
+          [attr.aria-selected]="activeTab === tab.id"
+          (click)="setTab(tab.id)"
+        >{{ tab.label }}</button>
+      }
+    </nav>
 
-    @if (timeRange) {
+    <div class="tab-body">
+      @switch (activeTab) {
+        @case ('view') {
+          <section class="panel-section">
+            <h4>Camera</h4>
+            <button type="button" (click)="onResetCamera()">Reset camera</button>
+            <label class="speed-control">
+              Speed
+              <input type="range" min="0" max="1000" step="1" [value]="cameraMoveSpeed" (change)="onCameraMoveSpeedChange($event)" />
+              <input
+                class="speed-number"
+                type="number"
+                min="0"
+                max="1000"
+                step="1"
+                aria-label="Camera speed"
+                [value]="cameraMoveSpeed"
+                (change)="onCameraMoveSpeedChange($event)"
+              />
+            </label>
+          </section>
+          <section class="panel-section">
+            <h4>Zoom to a detector part</h4>
+            <div class="focus-group" role="group" aria-label="Focus on detector part">
+              <button type="button" [class.active]="focusedPart === 'Atar'" (click)="onFocusPart('Atar')">ATAR</button>
+              <button type="button" [class.active]="focusedPart === 'Tracker'" (click)="onFocusPart('Tracker')">Tracker</button>
+              <button type="button" [class.active]="focusedPart === 'Calorimeter'" (click)="onFocusPart('Calorimeter')">Calorimeter</button>
+              <button type="button" [class.active]="focusedPart === 'HaloMonitor'" (click)="onFocusPart('HaloMonitor')">Halo Monitor</button>
+            </div>
+          </section>
+          @if (caloSummary) {
+            <section class="panel-section">
+              <h4>Calorimeter</h4>
+              <div
+                class="calo-legend"
+                title="Calorimeter crystals lit by this event's showers, colored by summed energy deposit (log scale). Each crystal lights up when its shower arrives during playback."
+              >
+                <span class="calo-legend-title">{{ caloSummary.crystals }} crystals · {{ caloSummary.totalEdep | number: '1.0-1' }} MeV</span>
+                <span class="calo-scale">
+                  <span class="calo-scale-end">{{ caloSummary.minEdep | number: '1.0-1' }}</span>
+                  <span class="calo-scale-bar" [style.background]="heatGradient"></span>
+                  <span class="calo-scale-end">{{ caloSummary.maxEdep | number: '1.0-1' }} MeV</span>
+                </span>
+                <label class="bloom-toggle">
+                  <input type="checkbox" [checked]="bloomEnabled" (change)="onBloomChange($event)" />
+                  Glow
+                </label>
+              </div>
+            </section>
+          }
+        }
+
+        @case ('overlays') {
+          <section class="panel-section">
+            <h4>Overlays</h4>
+            @if (eventBadge) {
+              <label class="overlay-toggle" title="MC-truth decay tree: vertices, truth paths and the momentum of each visible daughter">
+                <input type="checkbox" [checked]="showTruth" (change)="onOverlayChange('truth', $event)" />
+                Truth
+              </label>
+            }
+            @if (hasTrajectories) {
+              <label class="overlay-toggle" title="Full per-step Geant4 trajectories (this file was simulated with SaveTrack)">
+                <input type="checkbox" [checked]="showTrajectories" (change)="onOverlayChange('trajectories', $event)" />
+                Trajectories
+              </label>
+              <label class="overlay-toggle" title="Also show soft (<1 MeV) electron/photon shower debris">
+                <input type="checkbox" [checked]="showAllSecondaries" (change)="onOverlayChange('secondaries', $event)" />
+                All secondaries
+              </label>
+            }
+            @if (recoState) {
+              <label
+                class="overlay-toggle"
+                title="PIONEER's own reconstruction (Gaudi fast response + tracklet/cluster reco) from the paired *_rec.root, drawn as outlines over the truth"
+              >
+                <input type="checkbox" [checked]="showReco" [disabled]="!recoState.reconstructed" (change)="onOverlayChange('reco', $event)" />
+                Reco
+              </label>
+              <span class="reco-chip" [class.reco-missing]="!recoState.reconstructed" [title]="recoState.title">{{ recoState.text }}</span>
+            }
+            @if (!eventBadge && !hasTrajectories && !recoState) {
+              <p class="empty">Load a simulation to see overlays.</p>
+            }
+          </section>
+          @if (speciesCounts.length) {
+            <section class="panel-section">
+              <h4>Particles</h4>
+              <span class="species-legend">
+                @for (species of speciesCounts; track species.pdgid) {
+                  <label class="species-chip" [class.hidden-species]="!species.shown" [title]="'Show or hide ' + species.label">
+                    <input
+                      type="checkbox"
+                      [checked]="species.shown"
+                      [attr.aria-label]="'Show ' + species.label"
+                      (change)="onSpeciesVisibility(species.pdgid, $event)"
+                    />
+                    <span class="swatch" [style.background]="species.color"></span>
+                    {{ species.label }} {{ species.visible }}/{{ species.total }}
+                  </label>
+                }
+              </span>
+              <p class="hint">Shift+click a hit in the 3D view to follow its particle.</p>
+            </section>
+          }
+        }
+
+        @case ('atar') {
+          <section class="panel-section">
+            <h4>ATAR</h4>
+            @if (eventKeys.length > 0) {
+              <label class="atar-mode-toggle">
+                Hit display
+                <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
+                  <option value="raw">Raw hits</option>
+                  <option value="track">Inferred tracks</option>
+                  <option value="strips">Real strips (48 planes × 100)</option>
+                </select>
+              </label>
+            }
+            @if (focusedPart === 'Atar' && atarLayerCount > 0) {
+              <label class="explode-toggle">
+                <input type="checkbox" [checked]="atarExploded" (change)="onAtarExplodedChange($event)" />
+                Explode layers
+              </label>
+              <label class="speed-control">
+                Layer {{ atarHighlightedLayer === null ? 'All' : atarHighlightedLayer }}
+                <input
+                  type="range"
+                  min="0"
+                  [max]="atarLayerCount - 1"
+                  step="1"
+                  [value]="atarHighlightedLayer ?? 0"
+                  (input)="onAtarHighlightedLayerInput($event)"
+                />
+              </label>
+              <button type="button" (click)="onAtarHighlightedLayerReset()" [disabled]="atarHighlightedLayer === null">All layers</button>
+            }
+            @if (eventKeys.length) {
+              <button type="button" (click)="onAtarProjectionToggled()">{{ atarProjectionOpen ? 'Hide ATAR plots' : 'ATAR plots' }}</button>
+            }
+          </section>
+          <ng-content select="[atar-panel]"></ng-content>
+        }
+
+        @case ('inspect') {
+          <section class="panel-section">
+            <h4>Raw data</h4>
+            @if (eventKeys.length) {
+              <button type="button" (click)="onInspectorToggled()">{{ inspectorOpen ? 'Hide raw data' : 'Show raw data' }}</button>
+            } @else {
+              <p class="empty">Load a simulation to inspect its raw records.</p>
+            }
+          </section>
+          <ng-content select="[inspector-panel]"></ng-content>
+        }
+      }
+    </div>
+  </aside>
+
+  <!-- Timeline: when things happen -->
+  @if (timeRange) {
+    <footer class="timeline">
       <div class="time-scrubber">
         <button type="button" class="play-toggle" (click)="onPlayToggled()" [attr.aria-label]="playing ? 'Pause' : 'Play'">
           {{ playing ? '⏸' : '▶' }}
         </button>
+        <label class="speed-control">
+          Speed
+          <input
+            type="range"
+            min="0.01"
+            max="5"
+            step="0.01"
+            [value]="playbackSpeedMultiplier"
+            (change)="onPlaybackSpeedMultiplierChange($event)"
+          />
+          <input
+            class="speed-number"
+            type="number"
+            min="0.01"
+            max="5"
+            step="0.01"
+            aria-label="Playback speed"
+            [value]="playbackSpeedMultiplier"
+            (change)="onPlaybackSpeedMultiplierChange($event)"
+          />
+          <span>{{ (playbackSpeedMultiplier * 100) | number: '1.0-0' }}%</span>
+        </label>
         <label
           class="activity-toggle"
           title="Play at 0.05× and, while a particle is followed, keep the camera on its latest hit."
@@ -223,23 +289,7 @@
             <button type="button" title="Show the whole event" (click)="onChapter(null)">All</button>
           </span>
         }
-        @if (speciesCounts.length) {
-          <span class="species-legend">
-            @for (species of speciesCounts; track species.pdgid) {
-              <label class="species-chip" [class.hidden-species]="!species.shown" [title]="'Show or hide ' + species.label">
-                <input
-                  type="checkbox"
-                  [checked]="species.shown"
-                  [attr.aria-label]="'Show ' + species.label"
-                  (change)="onSpeciesVisibility(species.pdgid, $event)"
-                />
-                <span class="swatch" [style.background]="species.color"></span>
-                {{ species.label }} {{ species.visible }}/{{ species.total }}
-              </label>
-            }
-          </span>
-        }
       </div>
-    }
-  </div>
+    </footer>
+  }
 </div>

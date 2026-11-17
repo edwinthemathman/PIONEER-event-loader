@@ -73,17 +73,37 @@ export interface FollowedParticle {
   origin?: string;
 }
 
+/** Side-panel tabs, one per task. */
+export type ToolbarTab = 'view' | 'overlays' | 'atar' | 'inspect';
+
+const TABS: { id: ToolbarTab; label: string }[] = [
+  { id: 'view', label: 'View' },
+  { id: 'overlays', label: 'Overlays' },
+  { id: 'atar', label: 'ATAR' },
+  { id: 'inspect', label: 'Inspect' },
+];
+
+const TAB_STORAGE_KEY = 'pioneer-display.tab';
+
+/** The tab the viewer last used. Storage can be blocked (private windows), so never let it throw. */
+function readStoredTab(): ToolbarTab {
+  try {
+    const stored = localStorage.getItem(TAB_STORAGE_KEY);
+    return TABS.some((tab) => tab.id === stored) ? (stored as ToolbarTab) : 'view';
+  } catch {
+    return 'view';
+  }
+}
+
 /** CSS gradient matching the library's crystal heat scale exactly. */
 const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(([t, hex]) => `${hex} ${t * 100}%`).join(', ')})`;
 
 /**
- * A minimal overlay toolbar for the event display: reset the camera, toggle
- * detector geometry visibility, and load an event file from disk.
- *
- * NOTE (simplification vs. upstream Phoenix): upstream Phoenix's UI
- * component catalog is much larger (collection info panels, PDG lookup,
- * VR entry point, etc.) - this skeleton implements only this one toolbar
- * for a first pass.
+ * The event display's control surface, in three regions: a top bar (which
+ * simulation, which event), a tabbed side panel (View, Overlays, ATAR,
+ * Inspect) and a bottom timeline (playback). The raw-data and ATAR-plot
+ * panels are projected into their tabs by the app (`inspector-panel` and
+ * `atar-panel` slots).
  */
 @Component({
   selector: 'lib-event-display-toolbar',
@@ -162,6 +182,21 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() speciesVisibilityChanged = new EventEmitter<{ pdgid: number; visible: boolean }>();
 
   readonly heatGradient = HEAT_GRADIENT;
+  readonly tabs = TABS;
+  activeTab: ToolbarTab = readStoredTab();
+
+  setTab(tab: ToolbarTab): void {
+    this.activeTab = tab;
+    try {
+      localStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch {
+      // Remembering the tab is a convenience only.
+    }
+    // The ATAR tab is about the target itself, so bring it into view.
+    if (tab === 'atar' && this.focusedPart !== 'Atar') {
+      this.focusPart.emit('Atar');
+    }
+  }
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
 
