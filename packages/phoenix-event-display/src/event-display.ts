@@ -18,6 +18,7 @@ import {
   paintStripHits,
   stripShown,
 } from './loaders/objects/atar-strips';
+import { LayerStop, applyExplode, makeExplodeOffset, restoreExplode } from './helpers/atar-explode';
 import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
 
 /** Event-data collections that take part in layer highlighting and particle-follow dimming. */
@@ -262,6 +263,8 @@ export class EventDisplay {
     this.eventTimeCutoff = null;
     this.followedTrackId = null;
     this.applyCollectionVisibility();
+    this.hideUnfocusedCollections();
+    this.applyAtarExplodeToEvent();
     this.applyEventDataEmphasis();
     this.sceneManager.setHiddenPdgids(this.hiddenPdgids);
     this.paintAtarStrips();
@@ -464,6 +467,20 @@ export class EventDisplay {
     this.anchorMomentumArrows('atar');
   }
 
+  /** A freshly built event starts with every collection visible; re-hide the ones an isolated part view excludes (e.g. DTAR hits in the ATAR view). */
+  private hideUnfocusedCollections(): void {
+    const part = this.activeMagnifiedPart;
+    if (!part) {
+      return;
+    }
+    const keep = this.DETECTOR_PARTS[part]?.eventCollection;
+    for (const name of ISOLATED_EVENT_COLLECTIONS) {
+      if (name !== keep) {
+        this.setNamedVisible(this.sceneManager.getEventDataGroup(), name, false);
+      }
+    }
+  }
+
   private captureView(geometryNames: string[]): ViewSnapshot {
     const names = new Set([...geometryNames, ...ISOLATED_EVENT_COLLECTIONS]);
     const nodes: ViewSnapshot['nodes'] = [];
@@ -504,7 +521,7 @@ export class EventDisplay {
   private partSpan(names: string[]): number {
     this.sceneManager.getGeometryGroup().updateMatrixWorld(true);
     const box = new Box3();
-    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box);
+    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box, true);
     if (box.isEmpty()) {
       return 0;
     }
@@ -519,12 +536,18 @@ export class EventDisplay {
     this.controlsManager.fitToBox(box, 1.8, 0);
   }
 
-  private unionNamed(root: Object3D, names: string[], box: Box3): void {
+  private unionNamed(root: Object3D, names: string[], box: Box3, realAtar = false): void {
     const wanted = new Set(names);
     root.traverse((node) => {
-      if (wanted.has(node.name)) {
-        expandBoxExcludingFlagged(box, node);
+      if (!wanted.has(node.name)) {
+        return;
       }
+      if (realAtar && node.name === 'AtarDetailed' && this.atarExploded && this.atarBox) {
+        // Size the view from the real stack: the exploded one is ~15x longer and would shrink everything.
+        box.union(this.atarBox);
+        return;
+      }
+      expandBoxExcludingFlagged(box, node);
     });
   }
 
@@ -601,6 +624,7 @@ export class EventDisplay {
           layer.position.z = baseZ;
         }
       }
+      this.applyAtarExplodeToEvent();
       return;
     }
 
@@ -611,6 +635,31 @@ export class EventDisplay {
     layers.forEach((layer, i) => {
       layer.position.z = stackCenterZ + (baseZs[i] - stackCenterZ) * scaleFactor;
     });
+    this.applyAtarExplodeToEvent();
+  }
+
+  /**
+   * Carries the event data along with the exploded layers: every hit, step
+   * and trajectory is shifted in z by the same amount as the layer it sits
+   * in (interpolated across the gaps between layers), so particles stay
+   * inside the layer they really crossed. Restores the real positions when
+   * the stack is collapsed.
+   */
+  private applyAtarExplodeToEvent(): void {
+    const eventData = this.sceneManager.getEventDataGroup();
+    restoreExplode(eventData);
+    if (!this.atarExploded) {
+      return;
+    }
+    const stops: LayerStop[] = [];
+    for (const layer of this.getAtarLayerNodes()) {
+      const range = layer.userData['worldZRange'] as { min: number; max: number } | undefined;
+      const baseZ = layer.userData['baseLocalZ'] as number | undefined;
+      if (range && baseZ !== undefined) {
+        stops.push({ min: range.min, max: range.max, offset: layer.position.z - baseZ });
+      }
+    }
+    applyExplode(eventData, makeExplodeOffset(stops));
   }
 
   getAtarExploded(): boolean {

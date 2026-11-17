@@ -232,6 +232,10 @@ export class ImportManager {
     // not just in the app layer's checkbox state, so the two stay in sync
     // instead of the checkbox showing unchecked while cabling still renders.
     this.renameAllMatching(cloned, /^(ins_out|cond_out|ins|cond)_\d+_\d+$/, 'Cabling');
+    // The four long bent support tubes that run past the ATAR are cable/service routing too.
+    this.renameAllMatching(cloned, /^support_bended_tube_vol/, 'Cabling');
+    // The degrader target (DTAR) sits right against the ATAR; give it a group so the ATAR-only view can hide it.
+    this.renameAllMatching(cloned, /^DTAR(_\d+)?$/, 'Dtar');
     cloned.traverse((node) => {
       if (node.name === 'Cabling') {
         node.visible = false;

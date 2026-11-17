@@ -61,6 +61,7 @@ const DETECTOR_GEOMETRY_GROUP_NAMES = [
   'TrackerSupport',
   'HaloInstallation',
   'Cabling',
+  'Dtar',
   'AtarCenterLine',
 ];
 
