@@ -10,7 +10,12 @@ import {
   MeshBasicMaterial,
   Line,
   LineBasicMaterial,
+  EdgesGeometry,
+  Vector2,
 } from 'three';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { GEOMETRY_GROUP_NAME, EVENT_DATA_GROUP_NAME } from '../helpers/constants';
 import { heatColor } from '../helpers/heat-color';
 
@@ -19,12 +24,25 @@ import { heatColor } from '../helpers/heat-color';
  * data) so the two can be cleared/toggled independently, mirroring Phoenix's
  * scene-manager.
  */
+/** Quiet crystals stay a hairline; the hottest draw a heavier black perimeter (capped so adjacent outlines never merge into a solid mass). */
+const CRYSTAL_EDGE_MIN_PX = 1;
+const CRYSTAL_EDGE_MAX_PX = 6;
+
+export function crystalEdgeWidth(fraction: number): number {
+  const t = Math.min(1, Math.max(0, fraction));
+  return CRYSTAL_EDGE_MIN_PX + (CRYSTAL_EDGE_MAX_PX - CRYSTAL_EDGE_MIN_PX) * t * t;
+}
+
 export class SceneManager {
   private readonly scene: Scene;
   private readonly geometries: Group;
   private readonly eventData: Group;
   private readonly litCrystals = new Set<Mesh>();
+  private readonly edgeMaterials: LineMaterial[] = [];
+  private readonly edgeResolution = new Vector2(800, 600);
   private timeCutoff: number | null = null;
+  /** PDG IDs the user has switched off. Hits, truth, and trajectories of those species stay hidden. */
+  private hiddenPdgids = new Set<number>();
 
   constructor() {
     this.scene = new Scene();
@@ -181,23 +199,32 @@ export class SceneManager {
     });
   }
 
+  /** Hides every hit, truth object, and trajectory whose PDG ID is in `pdgids`. An empty list shows them all again. */
+  setHiddenPdgids(pdgids: Iterable<number>): void {
+    this.hiddenPdgids = new Set(pdgids);
+    this.setEventDataTimeCutoff(this.timeCutoff);
+  }
+
   /**
    * Hides event-data objects whose userData.time exceeds cutoff (set by
    * loaders that carry real timing data, e.g. RntupleEventLoader), so a UI
    * can scrub through an event chronologically. Objects with no time tag
    * (including the collection Groups themselves) are left untouched, so
-   * this never fights with a collection's own visibility. `cutoff: null`
-   * means "show everything".
+   * this never fights with a collection's own visibility. A species the
+   * user has switched off stays hidden at every cutoff. `cutoff: null`
+   * means "show everything" that is still enabled.
    */
   setEventDataTimeCutoff(cutoff: number | null): void {
     this.timeCutoff = cutoff;
     this.eventData.traverse((child) => {
-      if (child.userData['time'] !== undefined) {
-        child.visible = cutoff === null || child.userData['time'] <= cutoff;
+      const stepTimes = child.userData['stepTimes'] as Float32Array | undefined;
+      const trajectory = stepTimes !== undefined && child instanceof Line;
+      if (child.userData['time'] !== undefined && !trajectory) {
+        const inTime = cutoff === null || child.userData['time'] <= cutoff;
+        child.visible = inTime && this.speciesVisible(child.userData);
       }
       // Trajectories grow step by step instead of popping in whole.
-      const stepTimes = child.userData['stepTimes'] as Float32Array | undefined;
-      if (stepTimes && child instanceof Line) {
+      if (trajectory && stepTimes) {
         let steps = stepTimes.length;
         if (cutoff !== null) {
           steps = 0;
@@ -206,7 +233,11 @@ export class SceneManager {
           }
         }
         child.geometry.setDrawRange(0, steps);
-        child.visible = steps >= 2;
+        child.visible = steps >= 2 && this.speciesVisible(child.userData);
+      }
+      // Tagged objects with no clock (the positron stop) still follow the species toggle.
+      if (!trajectory && child.userData['time'] === undefined && typeof child.userData['pdgid'] === 'number') {
+        child.visible = this.speciesVisible(child.userData);
       }
     });
     // Lit calorimeter crystals are geometry, not event data, but they
@@ -247,6 +278,22 @@ export class SceneManager {
     return this.eventData;
   }
 
+  /** Uniform scale about the origin for a magnified detector view. 1 restores real millimeters. */
+  setViewScale(scale: number): void {
+    this.geometries.scale.setScalar(scale);
+    this.eventData.scale.setScalar(scale);
+    this.geometries.updateMatrixWorld(true);
+    this.eventData.updateMatrixWorld(true);
+  }
+
+  /** Canvas size for crystal-outline fat lines, which are sized in pixels. */
+  setEdgeResolution(width: number, height: number): void {
+    this.edgeResolution.set(width, height);
+    for (const material of this.edgeMaterials) {
+      material.resolution.set(width, height);
+    }
+  }
+
   /**
    * Searches the full scene tree (both geometry and event-data groups) for an
    * object by name, doing a depth-first traverse. Returns the first match or
@@ -285,7 +332,7 @@ export class SceneManager {
    * crystals ignite during playback when their shower arrives. Calling it
    * again for an already-lit crystal updates it in place.
    */
-  lightCrystal(crystal: Mesh, info: { edep: number; time: number; fraction: number }): void {
+  lightCrystal(crystal: Mesh, info: { edep: number; time: number; fraction: number; pdgids?: number[] }): void {
     if (!crystal.userData['unlitMaterial']) {
       crystal.userData['unlitMaterial'] = crystal.material;
     }
@@ -302,7 +349,9 @@ export class SceneManager {
     });
     crystal.userData['litTime'] = info.time;
     crystal.userData['litEdep'] = info.edep;
+    crystal.userData['litPdgids'] = info.pdgids ?? [];
     this.litCrystals.add(crystal);
+    this.attachCrystalEdge(crystal, info.fraction);
     this.applyCrystalLitState(crystal);
   }
 
@@ -316,20 +365,97 @@ export class SceneManager {
     for (const crystal of this.litCrystals) {
       crystal.material = crystal.userData['unlitMaterial'] as MeshLambertMaterial;
       (crystal.userData['litMaterial'] as MeshLambertMaterial).dispose();
+      this.removeCrystalEdge(crystal);
       crystal.renderOrder = 0;
-      for (const key of ['unlitMaterial', 'litMaterial', 'litTime', 'litEdep', 'lit']) {
+      for (const key of ['unlitMaterial', 'litMaterial', 'litTime', 'litEdep', 'lit', 'litPdgids']) {
         delete crystal.userData[key];
       }
     }
     this.litCrystals.clear();
   }
 
+  /** A numbered PDG ID stays visible unless the user hid that species. Untagged objects are left alone. */
+  private speciesVisible(userData: Record<string, unknown>): boolean {
+    const pdgid = userData['pdgid'];
+    return typeof pdgid !== 'number' || !this.hiddenPdgids.has(pdgid);
+  }
+
+  /** A crystal stays lit while any particle that showered in it is still shown. */
+  private crystalSpeciesVisible(crystal: Mesh): boolean {
+    const pdgids = crystal.userData['litPdgids'] as number[] | undefined;
+    if (!pdgids || pdgids.length === 0) {
+      return true;
+    }
+    return pdgids.some((pdgid) => !this.hiddenPdgids.has(pdgid));
+  }
+
   private applyCrystalLitState(crystal: Mesh): void {
-    const lit = this.timeCutoff === null || (crystal.userData['litTime'] as number) <= this.timeCutoff;
+    const inTime = this.timeCutoff === null || (crystal.userData['litTime'] as number) <= this.timeCutoff;
+    const lit = inTime && this.crystalSpeciesVisible(crystal);
     crystal.userData['lit'] = lit;
     crystal.material = (lit ? crystal.userData['litMaterial'] : crystal.userData['unlitMaterial']) as MeshLambertMaterial;
     // Draw lit crystals after the translucent shell, so the glowing ones
     // composite over their unlit neighbours instead of under them.
     crystal.renderOrder = lit ? 2 : 0;
+    const edge = crystal.userData['energyEdge'] as Object3D | undefined;
+    if (edge) {
+      edge.visible = lit;
+    }
+  }
+
+  /**
+   * Black perimeter of a lit crystal. Width grows with the square of the
+   * energy fraction, so a hot crystal's border is far heavier than a quiet one.
+   * The heat fill stays; the edge is only the perimeter.
+   */
+  private attachCrystalEdge(crystal: Mesh, fraction: number): void {
+    this.removeCrystalEdge(crystal);
+    const edges = new EdgesGeometry(crystal.geometry, 30);
+    const position = edges.getAttribute('position');
+    if (!position || position.count < 2) {
+      edges.dispose();
+      return;
+    }
+    const geometry = new LineSegmentsGeometry();
+    geometry.fromEdgesGeometry(edges);
+    edges.dispose();
+
+    const material = new LineMaterial({
+      color: 0x000000,
+      linewidth: crystalEdgeWidth(fraction),
+      transparent: false,
+      depthTest: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    material.resolution.copy(this.edgeResolution);
+    this.edgeMaterials.push(material);
+
+    const lines = new LineSegments2(geometry, material);
+    // Sit just outside the fill so the outline isn't depth-rejected against the crystal face.
+    lines.scale.setScalar(1.012);
+    lines.raycast = () => {
+      // The crystal mesh owns hover. The outline is decoration.
+    };
+    lines.renderOrder = 3;
+    crystal.add(lines);
+    crystal.userData['energyEdge'] = lines;
+  }
+
+  private removeCrystalEdge(crystal: Mesh): void {
+    const lines = crystal.userData['energyEdge'] as LineSegments2 | undefined;
+    if (!lines) {
+      return;
+    }
+    crystal.remove(lines);
+    lines.geometry.dispose();
+    const material = lines.material as LineMaterial;
+    material.dispose();
+    const index = this.edgeMaterials.indexOf(material);
+    if (index >= 0) {
+      this.edgeMaterials.splice(index, 1);
+    }
+    delete crystal.userData['energyEdge'];
   }
 }

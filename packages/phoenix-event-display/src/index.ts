@@ -21,3 +21,4 @@ export * from './helpers/particle-label';
 export * from './loaders/truth';
 export * from './loaders/objects/atar-strips';
 export * from './loaders/rntuple-reco-loader';
+export * from './loaders/momentum-link';

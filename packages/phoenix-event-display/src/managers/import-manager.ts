@@ -280,6 +280,15 @@ export class ImportManager {
       }
     });
 
+    // SiPM squares sit on the back of every crystal (GDML volumes sipm_000,
+    // sipm_001, ...). They carry no hit information and hide the crystal
+    // faces, so they stay out of the display. No toolbar toggle.
+    cloned.traverse((node) => {
+      if (/^sipm_/i.test(node.name)) {
+        node.visible = false;
+      }
+    });
+
     return group;
   }
 

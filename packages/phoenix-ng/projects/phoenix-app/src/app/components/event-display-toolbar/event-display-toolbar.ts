@@ -36,6 +36,8 @@ export interface SpeciesCount {
   color: string;
   visible: number;
   total: number;
+  /** False when the user has switched this species off. */
+  shown: boolean;
 }
 
 /** Energy range of the calorimeter crystals lit in the current event, for the heat-scale legend. */
@@ -120,6 +122,8 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() cameraMoveSpeed = 300;
   /** Playback speed multiplier (1 = normal, 2 = 2x speed, etc). */
   @Input() playbackSpeedMultiplier = 1;
+  /** Slow-motion playback: 0.05×, and the camera follows the selected particle. */
+  @Input() slowMotion = false;
   /** Name of the currently-focused detector part ('Atar'/'Tracker'/'Calorimeter'/'HaloMonitor'), or null - drives the active-button highlight. */
   @Input() focusedPart: string | null = null;
   @Input() caloSummary: CaloSummary | null = null;
@@ -148,6 +152,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() focusPart = new EventEmitter<string>();
   @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
   @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
+  @Output() slowMotionToggled = new EventEmitter<boolean>();
   @Output() toggleGeometry = new EventEmitter<string>();
   @Output() fileSelected = new EventEmitter<File>();
   @Output() geometryFileSelected = new EventEmitter<GeometryFileOption>();
@@ -164,6 +169,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() bloomToggled = new EventEmitter<boolean>();
   @Output() followCleared = new EventEmitter<void>();
   @Output() overlayToggled = new EventEmitter<{ overlay: OverlayName; visible: boolean }>();
+  @Output() speciesVisibilityChanged = new EventEmitter<{ pdgid: number; visible: boolean }>();
 
   readonly heatGradient = HEAT_GRADIENT;
 
@@ -190,13 +196,23 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   onCameraMoveSpeedChange(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.cameraMoveSpeedChanged.emit(Number(input.value));
+    const value = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(value) || value < 0) {
+      return;
+    }
+    this.cameraMoveSpeedChanged.emit(value);
   }
 
   onPlaybackSpeedMultiplierChange(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    this.playbackSpeedMultiplierChanged.emit(Number(input.value));
+    const value = Number((event.target as HTMLInputElement).value);
+    if (!Number.isFinite(value)) {
+      return;
+    }
+    this.playbackSpeedMultiplierChanged.emit(value);
+  }
+
+  onSlowMotionChange(event: Event): void {
+    this.slowMotionToggled.emit((event.target as HTMLInputElement).checked);
   }
 
   onAtarExplodedChange(event: Event): void {
@@ -224,6 +240,10 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onBloomChange(event: Event): void {
     this.bloomToggled.emit((event.target as HTMLInputElement).checked);
+  }
+
+  onSpeciesVisibility(pdgid: number, event: Event): void {
+    this.speciesVisibilityChanged.emit({ pdgid, visible: (event.target as HTMLInputElement).checked });
   }
 
   onAtarProjectionToggled(): void {

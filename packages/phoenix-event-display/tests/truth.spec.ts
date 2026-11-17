@@ -110,8 +110,10 @@ describe('buildTruthCollection', () => {
     expect(kinds.filter((k) => k === 'primary vertex')).toHaveLength(1);
     expect(kinds.filter((k) => k === 'decay vertex')).toHaveLength(2);
     expect(kinds.filter((k) => k === 'truth path')).toHaveLength(2); // π⁺ gun→stop, μ⁺ stop→decay
-    expect(kinds.filter((k) => k === 'momentum')).toHaveLength(5); // 2 + 3 daughters
-    expect(kinds.filter((k) => k === 'positron stop')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'momentum')).toHaveLength(2); // visible daughters only; the 3 neutrinos get no arrow
+    const momentumPdgids = group.children.filter((c) => c.userData['truthKind'] === 'momentum').map((c) => Math.abs(c.userData['pdgid']));
+    expect(momentumPdgids.some((id) => id === 12 || id === 14 || id === 16)).toBe(false);
+    expect(kinds).not.toContain('positron stop'); // reported in the summary, not drawn
 
     // Every part of an arrow carries its particle's identity, so hovering
     // the shaft or the head both resolve.

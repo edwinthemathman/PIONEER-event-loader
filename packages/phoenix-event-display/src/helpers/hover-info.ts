@@ -16,6 +16,8 @@ export interface HoverInfo {
   origin?: string;
   /** Geant4 process that created the particle (trajectory files only). */
   process?: string;
+  /** Tracker θ, cluster θ, and whether the calo cluster was chosen by angle. */
+  detail?: string;
 }
 
 /**
@@ -31,7 +33,34 @@ const COLLECTION_LABELS: Record<string, string> = {
   RNTupleTruth: 'Truth',
   RNTupleTrajectories: 'Trajectory',
   RNTupleReco: 'Reco',
+  RNTupleMomentum: 'Momentum',
 };
+
+function formatDegrees(radians: number): string {
+  return `${((radians * 180) / Math.PI).toFixed(0)}°`;
+}
+
+/** Tracker and cluster polar angles stored on a momentum arrow. */
+function angleDetail(userData: Record<string, unknown>): string | undefined {
+  const cluster = userData['clusterTheta'];
+  if (typeof cluster !== 'number') {
+    return undefined;
+  }
+  const parts: string[] = [];
+  const tracker = userData['trackerTheta'];
+  if (typeof tracker === 'number') {
+    parts.push(`tracker θ ${formatDegrees(tracker)}`);
+  }
+  parts.push(`cluster θ ${formatDegrees(cluster)}`);
+  const delta = userData['angleDelta'];
+  if (typeof delta === 'number' && Number.isFinite(delta)) {
+    parts.push(`Δ ${formatDegrees(delta)}`);
+  }
+  if (userData['angleMatched'] === true) {
+    parts.push('matched by angle');
+  }
+  return parts.join(' · ');
+}
 
 /** Nearest ancestor (including the object) that satisfies `test`. */
 function findAncestor(object: Object3D, test: (node: Object3D) => boolean): Object3D | undefined {
@@ -106,6 +135,7 @@ export function resolveHoverInfo(object: Object3D, instanceId?: number): HoverIn
       trackID,
       origin: particle?.origin,
       process: (object.userData['process'] as string | undefined) ?? particle?.creatorProcess,
+      detail: angleDetail(object.userData),
     };
   }
 

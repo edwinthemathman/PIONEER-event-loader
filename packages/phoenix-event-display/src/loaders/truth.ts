@@ -1,4 +1,4 @@
-import { Color, Group, Mesh, MeshBasicMaterial, Object3D, OctahedronGeometry, Vector3 } from 'three';
+import { Color, Group, Object3D, Vector3 } from 'three';
 import { buildArrow, buildDashedTrack, buildHit, buildTrajectoryLine } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { decodeEventType } from '../helpers/event-type';
@@ -124,7 +124,7 @@ function magnitude(v: { fX: number; fY: number; fZ: number }): number {
 }
 
 /** Arrow length grows with |p| but stays readable at ATAR scale (mm). */
-function arrowLength(momentumMeV: number): number {
+export function arrowLength(momentumMeV: number): number {
   return Math.min(12, Math.max(2, 2 + 3 * Math.log10(1 + momentumMeV)));
 }
 
@@ -248,8 +248,9 @@ export function summarizeEventTruth(info: PIMCInfo | undefined, init: PIMCInit[]
 /**
  * The decay-tree overlay: primary vertex, a dashed link along each decaying
  * particle's straight-line truth path (birth → decay vertex), a vertex
- * marker at each decay, a momentum arrow per daughter (neutrinos dashed and
- * grey, since they leave no hits), and the positron stop point.
+ * marker at each decay, a momentum arrow per visible daughter (none for
+ * neutrinos, which leave no hits) (the positron stop is reported in the
+ * event summary, not drawn).
  */
 export function buildTruthCollection(
   truth: EventTruth,
@@ -291,31 +292,16 @@ export function buildTruthCollection(
     decay.daughterTID.forEach((tid, k) => {
       const pdgid = decay.daughterPDGID[k];
       const mom = decay.daughterMom[k]?.fCoordinates;
-      if (!mom || magnitude(mom) === 0) {
+      // Neutrinos leave no hits, so they get no arrow.
+      if (!mom || magnitude(mom) === 0 || isNeutrino(pdgid)) {
         return;
       }
-      const arrow = buildArrow(
-        position,
-        new Vector3(mom.fX, mom.fY, mom.fZ),
-        arrowLength(magnitude(mom)),
-        colorFor(pdgid),
-        isNeutrino(pdgid),
-      );
+      const arrow = buildArrow(position, new Vector3(mom.fX, mom.fY, mom.fZ), arrowLength(magnitude(mom)), colorFor(pdgid));
       tag(arrow, { time: decay.time, pdgid, trackID: tid, momentum: magnitude(mom), truthKind: 'momentum' });
       group.add(arrow);
     });
   }
 
-  if (truth.positronStop) {
-    const { x, y, z } = truth.positronStop;
-    const marker = new Mesh(
-      new OctahedronGeometry(1.2),
-      new MeshBasicMaterial({ color: colorFor(-11), wireframe: true }),
-    );
-    marker.position.set(x, y, z);
-    tag(marker, { pdgid: -11, truthKind: 'positron stop' });
-    group.add(marker);
-  }
   return group;
 }
 

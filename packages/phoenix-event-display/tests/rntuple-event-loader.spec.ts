@@ -401,8 +401,8 @@ describe('RntupleEventLoader', () => {
     expect(truthGroup.userData[EXCLUDE_FROM_CAMERA_FIT]).toBe(true);
     const kinds = truthGroup.children.map((c) => c.userData['truthKind']);
     expect(kinds.filter((k) => k === 'decay vertex')).toHaveLength(2);
-    expect(kinds.filter((k) => k === 'momentum')).toHaveLength(5);
-    expect(kinds.filter((k) => k === 'positron stop')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'momentum')).toHaveLength(2); // neutrinos get no arrow
+    expect(kinds).not.toContain('positron stop');
 
     const trajectories = group.children.find((child) => child.name === 'RNTupleTrajectories')!;
     const positronTrajectory = trajectories.children.find((c) => c.userData['trackID'] === 6)!;

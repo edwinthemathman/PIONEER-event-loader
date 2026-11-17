@@ -11,7 +11,7 @@ import { readHeaderFooter, rntupleProcess } from 'jsroot/rntuple';
 import { TSelector } from 'jsroot/tree';
 import { EventDataLoader } from './event-data-loader';
 import { ColorManager } from '../managers/color-manager';
-import { buildTrack, buildHit, buildDashedTrack } from './objects/tracks';
+import { buildTrack, buildHit, buildDashedTrack, depositRadius, STEP_REFERENCE_MEV, CALO_REFERENCE_MEV } from './objects/tracks';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../helpers/bounding-box';
 import { CrystalInfo, matchCrystalByIndex, matchCrystal } from '../helpers/crystal-matcher';
 import { energyFraction } from '../helpers/heat-color';
@@ -27,6 +27,7 @@ import {
   processNameMap,
   summarizeEventTruth,
 } from './truth';
+import { buildMomentumCollection, matchMomentumArrows, StepHit } from './momentum-link';
 
 interface RootFieldDescriptor {
   fieldName: string;
@@ -124,11 +125,10 @@ interface PIMCAtar {
   z1: number;
 }
 
-// ATAR hits are steps within one 0.2mm-pitch strip - use a small but visible
-// radius so they can be seen without completely dominating the view. Individual
-// steps are then scaled by edep to show energy deposition variations. Sized
-// relative to the new default track radius (0.2) for proper proportions.
+// ATAR hits are steps within one 0.2mm-pitch strip. The base radius is what a
+// STEP_REFERENCE_MEV deposit draws; depositRadius() scales it by √(edep / reference).
 const ATAR_HIT_RADIUS = 0.3;
+const TRACKER_HIT_RADIUS = 0.2;
 
 /**
  * MC-truth calo hit data (PIONEER's PIMCCalo class,
@@ -160,10 +160,11 @@ interface PIMCCaloRaw {
   time?: number[];
 }
 
-// Calo showers are rendered as point markers (buildHit()), not lines - a
-// value tuned to be visible without swamping the tracker/atar geometry it
-// sits alongside. Scaled by √(E/Emax), clamped, when Edep is present.
+// Calo showers are point markers. CALO_REFERENCE_MEV draws at this radius;
+// other deposits scale with √(edep / reference). The lit crystal is the main readout.
 const CALO_HIT_SIZE = 4;
+/** Shower markers are dimmed so the bloom pass (threshold 0.62) only lights the energy-coloured crystals, not a white-hot core. */
+const CALO_MARKER_DIM = 0.5;
 
 /** How ATAR hits are drawn: raw Geant4 steps, inferred per-track paths, or the real strips they fired. */
 export type AtarRenderMode = 'raw' | 'track' | 'strips';
@@ -176,6 +177,8 @@ export interface CrystalEnergy {
   time: number;
   /** edep on a log scale relative to the event's hottest crystal, 0-1 (see energyFraction()). */
   fraction: number;
+  /** Particle species that showered in this crystal. */
+  pdgids?: number[];
 }
 
 /**
@@ -234,8 +237,8 @@ export const PDGID_COLORS: Record<number, string> = {
   11: '#27f55e',
   '-11': '#ff5c8a',
   22: '#ffee55',
-  // Neutrinos never leave hits - only the truth overlay draws them, as faint
-  // grey dashed momentum arrows.
+  // Neutrinos never leave hits and get no arrow either; the colour is only
+  // here so a PDG lookup still resolves.
   12: '#9aa0a6',
   '-12': '#9aa0a6',
   14: '#9aa0a6',
@@ -245,6 +248,67 @@ export const PDGID_COLORS: Record<number, string> = {
 function colorForPdgId(pdgid: number, fallback: Color): Color {
   const hex = PDGID_COLORS[pdgid];
   return hex ? new Color(hex) : fallback;
+}
+
+function caloShowersFrom(caloRaw: PIMCCaloRaw | undefined): Array<{ trackID: number; edep: number; time: number; x: number; y: number; z: number }> {
+  if (!caloRaw) {
+    return [];
+  }
+  const showers = [];
+  for (let i = 0; i < caloRaw.pdgid.length; i++) {
+    const trackID = caloRaw.trackid?.[i];
+    if (trackID === undefined) {
+      continue;
+    }
+    const r = caloRaw.av_rad[i];
+    const theta = caloRaw.av_theta[i];
+    const phi = caloRaw.av_phi[i];
+    showers.push({
+      trackID,
+      edep: caloRaw.Edep?.[i] ?? 0,
+      time: caloRaw.av_time[i],
+      x: r * Math.sin(theta) * Math.cos(phi),
+      y: r * Math.sin(theta) * Math.sin(phi),
+      z: r * Math.cos(theta),
+    });
+  }
+  return showers;
+}
+
+/** Trajectory momentum at the step nearest the ATAR exit, else the decay daughter's momentum. */
+function momentumAtExit(trackID: number, atarExit: Vector3, tracks: PIMCTrack[], decays: PIMCDecay[]): number | null {
+  const trajectory = tracks.find((track) => track.trackID === trackID);
+  const steps = trajectory?.post_x?.length ?? 0;
+  if (trajectory && steps > 0) {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let i = 0; i < steps; i++) {
+      const dx = trajectory.post_x[i] - atarExit.x;
+      const dy = trajectory.post_y[i] - atarExit.y;
+      const dz = trajectory.post_z[i] - atarExit.z;
+      const distance = dx * dx + dy * dy + dz * dz;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = i;
+      }
+    }
+    const momentum = Math.hypot(trajectory.post_px[best] ?? 0, trajectory.post_py[best] ?? 0, trajectory.post_pz[best] ?? 0);
+    if (momentum > 0) {
+      return momentum;
+    }
+  }
+  for (const decay of decays) {
+    const index = decay.daughterTID.indexOf(trackID);
+    const mom = index >= 0 ? decay.daughterMom[index]?.fCoordinates : undefined;
+    if (!mom) {
+      continue;
+    }
+    const momentum = Math.hypot(mom.fX, mom.fY, mom.fZ);
+    if (momentum > 0) {
+      return momentum;
+    }
+  }
+  return null;
 }
 
 /**
@@ -559,8 +623,6 @@ export class RntupleEventLoader extends EventDataLoader {
 
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
-      const maxEdepInEvent = Math.max(...atarHits.map((h) => h.edep), 1e-9);
-
       // Build one dashed line per track
       for (const [trackID, hits] of tracksByTrackId) {
         const sortedHits = hits.sort((a, b) => a.time - b.time);
@@ -584,7 +646,7 @@ export class RntupleEventLoader extends EventDataLoader {
           dashedLine.userData['z'] = midpoint.z;
           // Compute total edep for size scaling
           const totalEdep = sortedHits.reduce((sum, h) => sum + h.edep, 0);
-          const markerRadius = ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(totalEdep / maxEdepInEvent)));
+          const markerRadius = depositRadius(totalEdep, ATAR_HIT_RADIUS, STEP_REFERENCE_MEV);
           const marker = buildHit(midpoint, color, markerRadius);
           marker.userData['time'] = sortedHits[0].time;
           marker.userData['pdgid'] = sortedHits[0].pdgid;
@@ -611,17 +673,12 @@ export class RntupleEventLoader extends EventDataLoader {
       return collectionGroup;
     };
 
-    // buildTrack()'s default radius is tuned for tracker-scale detector
-    // geometry - passing undefined here keeps that default. ATAR hits can use
-    // either raw or track mode, depending on the current render mode.
-    addCollection('RNTupleTracker', trackerHits);
+    // Radius follows √(edep / reference), and the cylinder sits on the step's
+    // real endpoints. ATAR hits can use raw, strip, or track mode.
+    addCollection('RNTupleTracker', trackerHits, (hit) => depositRadius(hit.edep, TRACKER_HIT_RADIUS, STEP_REFERENCE_MEV));
 
     if (this.atarRenderMode === 'raw' || this.atarRenderMode === 'strips') {
-      // Raw mode: show individual hit line segments, with size scaled by edep
-      const maxAtarEdep = Math.max(...atarHits.map((h) => h.edep), 1e-9);
-      addCollection('RNTupleAtar', atarHits, (hit) =>
-        ATAR_HIT_RADIUS * Math.max(0.5, Math.min(4, Math.sqrt(hit.edep! / maxAtarEdep))),
-      );
+      addCollection('RNTupleAtar', atarHits, (hit) => depositRadius(hit.edep, ATAR_HIT_RADIUS, STEP_REFERENCE_MEV));
       // Strips mode draws the real strips instead (EventDisplay paints them
       // from atarStripHits below), but the step collection stays built -
       // hidden - so ATAR focus, time ranges and linking keep working.
@@ -650,11 +707,10 @@ export class RntupleEventLoader extends EventDataLoader {
       collectionGroup.userData[EXCLUDE_FROM_CAMERA_FIT] = true;
       let collectionMinTime = Infinity;
       let collectionMaxTime = -Infinity;
-      const maxShowerEdep = Math.max(...(caloRaw.Edep ?? []), 1e-9);
       // A crystal typically has ~2 entries per event (one per particle
       // entering it, new entries after 2 ns gaps), so energy is summed per
       // crystal before lighting anything.
-      const crystalEnergies = new Map<CrystalInfo, { caloID: number; edep: number; time: number }>();
+      const crystalEnergies = new Map<CrystalInfo, { caloID: number; edep: number; time: number; pdgids: number[] }>();
 
       for (let i = 0; i < caloShowerCount; i++) {
         const r = caloRaw.av_rad[i];
@@ -670,9 +726,8 @@ export class RntupleEventLoader extends EventDataLoader {
         const edep = caloRaw.Edep?.[i];
         const color = colorForPdgId(pdgid, fallbackColor);
         // Kept modest: the lit crystal behind the centroid is the main energy readout.
-        const size =
-          edep === undefined ? CALO_HIT_SIZE : CALO_HIT_SIZE * Math.max(0.4, Math.min(1.5, 1.5 * Math.sqrt(edep / maxShowerEdep)));
-        const hit = buildHit(position, color, size);
+        const size = depositRadius(edep, CALO_HIT_SIZE, CALO_REFERENCE_MEV);
+        const hit = buildHit(position, color.clone().multiplyScalar(CALO_MARKER_DIM), size);
         hit.userData['time'] = time;
         hit.userData['pdgid'] = pdgid;
         if (caloRaw.trackid?.[i] !== undefined) {
@@ -695,9 +750,12 @@ export class RntupleEventLoader extends EventDataLoader {
             matchCrystal(position, this.crystalIndex);
           if (crystal) {
             const firstTime = caloRaw.time?.[i] ?? time;
-            const entry = crystalEnergies.get(crystal) ?? { caloID: crystal.volumeId, edep: 0, time: Infinity };
+            const entry = crystalEnergies.get(crystal) ?? { caloID: crystal.volumeId, edep: 0, time: Infinity, pdgids: [] };
             entry.edep += edep ?? 0;
             entry.time = Math.min(entry.time, firstTime);
+            if (!entry.pdgids.includes(pdgid)) {
+              entry.pdgids.push(pdgid);
+            }
             crystalEnergies.set(crystal, entry);
           }
         }
@@ -788,6 +846,16 @@ export class RntupleEventLoader extends EventDataLoader {
       eventGroup.add(buildTrajectoryCollection(tracks, treeTrackIds, truthCache.processNames, colorFor));
     }
 
+    const momentumLinks = matchMomentumArrows({
+      atarHits: atarHits as StepHit[],
+      trackerHits: trackerHits.filter((hit) => hit.trackID !== undefined) as StepHit[],
+      caloShowers: caloShowersFrom(caloRaw),
+      momentumAt: (trackID, atarExit) => momentumAtExit(trackID, atarExit, tracks, decays),
+    });
+    if (momentumLinks.length > 0) {
+      eventGroup.add(buildMomentumCollection(momentumLinks, colorFor));
+    }
+
     if (minTime !== Infinity && maxTime !== -Infinity) {
       eventGroup.userData['timeRange'] = { min: minTime, max: maxTime };
     }
@@ -821,6 +889,7 @@ export class RntupleEventLoader extends EventDataLoader {
       edep: h.edep,
       time: h.time,
       trackID: h.trackID,
+      pdgid: h.pdgid,
     }));
 
     return eventGroup;

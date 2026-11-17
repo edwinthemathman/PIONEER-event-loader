@@ -86,6 +86,11 @@ export class ControlsManager {
   fitToObject(object: Object3D, paddingFactor = 1.8, minDistance = 0): void {
     const box = new Box3();
     expandBoxExcludingFlagged(box, object);
+    this.fitToBox(box, paddingFactor, minDistance);
+  }
+
+  /** Frames a box the caller already measured (a magnified view unions several named parts). */
+  fitToBox(box: Box3, paddingFactor = 1.8, minDistance = 0): void {
     if (box.isEmpty()) {
       return;
     }

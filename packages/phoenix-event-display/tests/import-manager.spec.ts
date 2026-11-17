@@ -290,4 +290,34 @@ describe('ImportManager.loadGeometryFromRoot', () => {
     expect(cablingCount).toBe(4);
     expect(cablingVisibleCount).toBe(0);
   });
+
+  it('hides sipm squares and leaves calorimeter crystals', async () => {
+    build.mockImplementationOnce(() => {
+      const root = new Object3D();
+      const sipm = new Mesh(new BoxGeometry(1, 1, 0.1), new MeshLambertMaterial());
+      sipm.name = 'sipm_000';
+      const crystal = new Mesh(new BoxGeometry(2, 2, 4), new MeshLambertMaterial());
+      crystal.name = 'crystal_0_300000';
+      root.add(sipm, crystal);
+      return root;
+    });
+
+    const importManager = new ImportManager();
+    const group = await importManager.loadGeometryFromRoot('fake.root');
+
+    let sipmVisible = true;
+    let crystal: Object3D | undefined;
+    group.traverse((node) => {
+      if (node.name === 'sipm_000') {
+        sipmVisible = node.visible;
+      }
+      if (node.name === 'CrystalShell') {
+        crystal = node;
+      }
+    });
+
+    expect(sipmVisible).toBe(false);
+    expect(crystal).toBeDefined();
+    expect(crystal!.visible).toBe(true);
+  });
 });

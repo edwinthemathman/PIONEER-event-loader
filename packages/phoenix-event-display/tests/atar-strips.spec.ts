@@ -7,6 +7,7 @@ import {
   paintStripHits,
   stripCenter,
   stripEnergyFraction,
+  stripShown,
 } from '../src/loaders/objects/atar-strips';
 
 jest.mock('jsroot/io', () => ({ openFile: jest.fn() }));
@@ -58,6 +59,18 @@ describe('accumulateStripHits', () => {
     expect(strip.edep).toBeCloseTo(0.5);
     expect(strip.firstTime).toBe(2);
     expect(strip.trackIDs).toEqual(new Set([1, 3]));
+  });
+
+  it('keeps a strip while any of its species is shown, and drops it when every species is hidden', () => {
+    const strips = accumulateStripHits([
+      { pxlID: 100050, edep: 0.2, time: 5, trackID: 1, pdgid: 211 },
+      { pxlID: 100050, edep: 0.3, time: 2, trackID: 3, pdgid: -13 },
+    ]);
+    const strip = strips.get(100050)!;
+    expect(strip.pdgids).toEqual(new Set([211, -13]));
+    expect(stripShown(strip, new Set([211]))).toBe(true);
+    expect(stripShown(strip, new Set([211, -13]))).toBe(false);
+    expect(stripShown({ pdgids: new Set() }, new Set([211]))).toBe(true);
   });
 
   it('maps energy on a log scale so faint strips still register', () => {

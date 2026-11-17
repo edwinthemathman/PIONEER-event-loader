@@ -146,6 +146,7 @@ export interface StripHitInput {
   edep: number;
   time: number;
   trackID: number;
+  pdgid?: number;
 }
 
 /** Everything one event deposited in one strip. */
@@ -155,6 +156,8 @@ export interface StripState extends StripAddress {
   /** Earliest step time in the strip (ns) - when it lights up in playback. */
   firstTime: number;
   trackIDs: Set<number>;
+  /** Particle species that deposited in this strip. */
+  pdgids: Set<number>;
 }
 
 /** Merges per-step ATAR hits into per-strip totals (summed edep, earliest time, contributing tracks). */
@@ -167,12 +170,15 @@ export function accumulateStripHits(hits: StripHitInput[]): Map<number, StripSta
       if (!address) {
         continue;
       }
-      state = { ...address, pxlID: hit.pxlID, edep: 0, firstTime: Infinity, trackIDs: new Set() };
+      state = { ...address, pxlID: hit.pxlID, edep: 0, firstTime: Infinity, trackIDs: new Set(), pdgids: new Set() };
       strips.set(hit.pxlID, state);
     }
     state.edep += hit.edep;
     state.firstTime = Math.min(state.firstTime, hit.time);
     state.trackIDs.add(hit.trackID);
+    if (hit.pdgid !== undefined) {
+      state.pdgids.add(hit.pdgid);
+    }
   }
   for (const [pxlID, state] of strips) {
     if (state.edep <= STRIP_EDEP_THRESHOLD_MEV) {
@@ -180,6 +186,19 @@ export function accumulateStripHits(hits: StripHitInput[]): Map<number, StripSta
     }
   }
   return strips;
+}
+
+/** A strip stays drawn while any species that hit it is still shown. A strip with no species tag stays drawn. */
+export function stripShown(strip: { pdgids?: Set<number> }, hidden: ReadonlySet<number>): boolean {
+  if (hidden.size === 0 || !strip.pdgids || strip.pdgids.size === 0) {
+    return true;
+  }
+  for (const pdgid of strip.pdgids) {
+    if (!hidden.has(pdgid)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const VIRIDIS = ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'].map((hex) => new Color(hex));

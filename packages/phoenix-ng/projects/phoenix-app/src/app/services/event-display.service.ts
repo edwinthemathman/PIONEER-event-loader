@@ -261,6 +261,11 @@ export class EventDisplayService {
     this.getEventDisplay().setBloomEnabled(enabled);
   }
 
+  /** Hides hits, truth, trajectories, and calorimeter crystals of these PDG IDs. An empty list shows every species. */
+  setHiddenPdgids(pdgids: Iterable<number>): void {
+    this.getEventDisplay().setHiddenPdgids(pdgids);
+  }
+
   onHover(callback: HoverCallback): void {
     this.getEventDisplay().onHover(callback);
   }
@@ -303,6 +308,10 @@ export class EventDisplayService {
 
   getPlaybackSpeedMultiplier(): number {
     return this.getEventDisplay().getPlaybackSpeedMultiplier();
+  }
+
+  frameFollowedParticle(cutoff: number | null): boolean {
+    return this.getEventDisplay().frameFollowedParticle(cutoff);
   }
 
   setPlaybackSpeedMultiplier(multiplier: number): void {

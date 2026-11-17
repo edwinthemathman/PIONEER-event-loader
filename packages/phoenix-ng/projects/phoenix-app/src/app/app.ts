@@ -84,6 +84,7 @@ interface HoveredParticle {
   trackID?: number;
   origin?: string;
   process?: string;
+  detail?: string;
 }
 
 /** Energy with units that suit its size - tracker steps deposit keV, calorimeter crystals tens of MeV. */
@@ -155,7 +156,11 @@ function summarizeCalo(crystals: CrystalEnergy[]): CaloSummary | null {
   };
 }
 
-function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff: number | null): SpeciesCount[] {
+function computeSpeciesCounts(
+  series: { time: number; pdgid?: number }[],
+  cutoff: number | null,
+  hidden: ReadonlySet<number> = new Set(),
+): SpeciesCount[] {
   const byPdgid = new Map<number, { visible: number; total: number }>();
   for (const { time, pdgid } of series) {
     if (pdgid === undefined) {
@@ -174,6 +179,7 @@ function computeSpeciesCounts(series: { time: number; pdgid?: number }[], cutoff
       pdgid,
       label: PDGID_LABELS[pdgid] ?? String(pdgid),
       color: PDGID_COLORS[pdgid] ?? '#ffffff',
+      shown: !hidden.has(pdgid),
       ...counts,
     }));
 }
@@ -203,6 +209,8 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly eventTimeCutoff = signal<number | null>(null);
   protected readonly eventTimeSeries = signal<{ time: number; pdgid?: number }[]>([]);
   protected readonly speciesCounts = signal<SpeciesCount[]>([]);
+  /** PDG IDs switched off from the species legend. Kept while changing events. */
+  private readonly hiddenPdgids = signal<ReadonlySet<number>>(new Set());
   protected readonly playing = signal(false);
   // Pion-decay-then-muon-decay chains (michel_sim.root) span nanoseconds to
   // microseconds - a real-time sweep spends nearly the whole playback on
@@ -217,6 +225,7 @@ export class App implements AfterViewInit, OnDestroy {
   protected readonly atarRenderMode = signal<AtarRenderMode>('raw');
   protected readonly cameraMoveSpeed = signal(300);
   protected readonly playbackSpeedMultiplier = signal(1);
+  protected readonly slowMotion = signal(false);
   protected readonly focusedPart = signal<string | null>(null);
   /** Lit-crystal energy range for the toolbar's calorimeter legend - null when the event has no calo showers. */
   protected readonly caloSummary = signal<CaloSummary | null>(null);
@@ -238,6 +247,8 @@ export class App implements AfterViewInit, OnDestroy {
     max: { x: number; y: number; z: number };
   } | null>(null);
   protected readonly atarProjectionOpen = signal(false);
+  /** Toolbar, hints, and side panels. The toggle itself stays so the overlay can come back. */
+  protected readonly uiVisible = signal(true);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
 
   private playAnimationHandle?: number;
@@ -262,6 +273,7 @@ export class App implements AfterViewInit, OnDestroy {
         trackID: info.trackID,
         origin: info.origin,
         process: info.process,
+        detail: info.detail,
       });
       this.hoverPosition.set({ x: clientX, y: clientY });
     });
@@ -346,8 +358,11 @@ export class App implements AfterViewInit, OnDestroy {
       // full opacity; re-apply the per-layer highlight it just overwrote.
       this.eventDisplayService.setAtarHighlightedLayer(highlightedLayer);
     }
-    // focusOnPart adjusts camera speed based on object size; sync the slider
-    this.cameraMoveSpeed.set(this.eventDisplayService.getCameraMoveSpeed());
+    // focusOnPart adjusts camera speed based on object size; sync the slider.
+    // Round so a float like 90.00000000000001 doesn't show up in the number box.
+    const speed = Math.round(this.eventDisplayService.getCameraMoveSpeed());
+    this.cameraMoveSpeed.set(speed);
+    this.eventDisplayService.setCameraMoveSpeed(speed);
   }
 
   /** Restores ATAR's exploded-view and per-layer-highlight state to their defaults, both locally and in the 3D view. */
@@ -385,8 +400,20 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   onPlaybackSpeedMultiplierChanged(multiplier: number): void {
-    this.playbackSpeedMultiplier.set(multiplier);
     this.eventDisplayService.setPlaybackSpeedMultiplier(multiplier);
+    this.playbackSpeedMultiplier.set(this.eventDisplayService.getPlaybackSpeedMultiplier());
+  }
+
+  /** 0.05× playback. While a particle is followed, the camera stays on its latest hit. */
+  onSlowMotionToggled(enabled: boolean): void {
+    this.slowMotion.set(enabled);
+    if (!enabled) {
+      return;
+    }
+    this.onPlaybackSpeedMultiplierChanged(0.05);
+    if (!this.playing()) {
+      this.onPlayToggled();
+    }
   }
 
   onToggleGeometry(name: string): void {
@@ -502,7 +529,7 @@ export class App implements AfterViewInit, OnDestroy {
 
     const series = timeRange ? this.eventDisplayService.getEventTimeSeries() : [];
     this.eventTimeSeries.set(series);
-    this.speciesCounts.set(computeSpeciesCounts(series, cutoff));
+    this.speciesCounts.set(computeSpeciesCounts(series, cutoff, this.hiddenPdgids()));
     this.caloSummary.set(summarizeCalo(this.eventDisplayService.getCaloCrystals()));
     // Track IDs are per event - EventDisplay already dropped the follow.
     this.followedParticle.set(null);
@@ -566,6 +593,18 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventDisplayService.setBloomEnabled(enabled);
   }
 
+  onSpeciesVisibility(change: { pdgid: number; visible: boolean }): void {
+    const next = new Set(this.hiddenPdgids());
+    if (change.visible) {
+      next.delete(change.pdgid);
+    } else {
+      next.add(change.pdgid);
+    }
+    this.hiddenPdgids.set(next);
+    this.eventDisplayService.setHiddenPdgids(next);
+    this.speciesCounts.set(computeSpeciesCounts(this.eventTimeSeries(), this.eventTimeCutoff(), next));
+  }
+
   onTimeCutoffChanged(value: number): void {
     this.stopPlayback();
     this.applyTimeCutoff(value);
@@ -602,7 +641,11 @@ export class App implements AfterViewInit, OnDestroy {
     const speedMultiplier = this.eventDisplayService.getEventDisplay().getPlaybackSpeedMultiplier();
     const effectiveDuration = PLAYBACK_DURATION_MS / speedMultiplier;
     const t = Math.min((now - this.playStartTime) / effectiveDuration, 1);
-    this.applyTimeCutoff(this.cutoffForProgress(t, range));
+    const cutoff = this.cutoffForProgress(t, range);
+    this.applyTimeCutoff(cutoff);
+    if (this.slowMotion() && this.followedParticle()) {
+      this.eventDisplayService.frameFollowedParticle(cutoff);
+    }
     if (t >= 1) {
       this.playing.set(false);
       return;
@@ -661,6 +704,6 @@ export class App implements AfterViewInit, OnDestroy {
   private applyTimeCutoff(value: number): void {
     this.eventTimeCutoff.set(value);
     this.eventDisplayService.setEventTimeCutoff(value);
-    this.speciesCounts.set(computeSpeciesCounts(this.eventTimeSeries(), value));
+    this.speciesCounts.set(computeSpeciesCounts(this.eventTimeSeries(), value, this.hiddenPdgids()));
   }
 }

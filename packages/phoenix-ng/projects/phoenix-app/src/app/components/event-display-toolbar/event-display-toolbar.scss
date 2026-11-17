@@ -270,6 +270,15 @@
     align-items: center;
     gap: 4px;
     white-space: nowrap;
+    cursor: pointer;
+
+    input {
+      margin: 0;
+    }
+
+    &.hidden-species {
+      opacity: 0.45;
+    }
   }
 
   .swatch {
@@ -291,6 +300,17 @@
       height: 4px;
       margin: 0;
       cursor: pointer;
+    }
+
+    input.speed-number {
+      width: 64px;
+      margin: 0;
+      padding: 1px 4px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.9);
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 3px;
     }
 
     span {

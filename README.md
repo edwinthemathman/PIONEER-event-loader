@@ -377,9 +377,10 @@ place. Newest entries go at the bottom.
   - the primary vertex
   - a dashed straight truth path per decaying particle (birth → decay vertex)
   - a vertex marker per decay
-  - one momentum arrow per daughter, with neutrinos drawn dashed and grey since
-    they leave no hits
-  - the `info.positronStop` point, skipped when NaN
+  - one momentum arrow per visible daughter (neutrinos get none, since
+    they leave no hits)
+  - the `info.positronStop` point is reported in the event summary but no
+    longer drawn (its glowing wireframe read as a stray star)
 - **New `RNTupleTrajectories` collection** (files with `track` only): one line
   per Geant4 track, carrying per-step `stepTimes`. Soft (<1 MeV) e⁻/γ shower
   debris goes in a hidden `SoftSecondaries` subgroup.
@@ -535,3 +536,21 @@ place. Newest entries go at the bottom.
     projections (0 of 2,454 vertices have a real 3D position).
   - Tracker reco hits: they have z = 0.
   - Reco classification scores: unpopulated (−1).
+
+### 2026-11: Followed-particle views, species filter, and visual cleanup
+- **Momentum arrows** (`loaders/momentum-link.ts`): each particle gets an arrow
+  from its last ATAR hit toward its energy-weighted calorimeter cluster, with
+  length from |p|. If the tracker direction disagrees with the same-track
+  cluster by more than 15°, the closer-angled cluster is used. Hover shows both
+  angles.
+- **Magnified detector views:** focusing the ATAR, tracker or calorimeter hides
+  the rest, rescales the scene to a 150 mm span and restores it on exit.
+- **Species filter:** clicking a legend chip hides that PDG ID across hits,
+  truth, trajectories, strips and crystals.
+- **Energy-sized hits:** radius goes as sqrt(edep / reference); crystal outlines
+  widen with energy, capped at 6 px so neighbours never merge into a black mass.
+- **Playback:** slow motion (0.05×) with a camera that follows the selected
+  particle, numeric inputs beside the speed sliders, and a "Hide UI" toggle.
+- **Removed:** the neutrino momentum arrows, the positron-stop wireframe
+  marker, and the white-hot glow on calorimeter shower markers (now dimmed
+  below the bloom threshold).

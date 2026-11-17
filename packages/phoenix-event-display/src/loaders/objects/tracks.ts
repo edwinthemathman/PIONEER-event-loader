@@ -17,6 +17,7 @@ import {
   ConeGeometry,
   Group,
   Quaternion,
+  CylinderGeometry,
 } from 'three';
 
 function polylineGeometry(points: Vector3[]): BufferGeometry {
@@ -33,20 +34,14 @@ function polylineGeometry(points: Vector3[]): BufferGeometry {
 
 /**
  * Builds a momentum arrow: a shaft line plus a cone head, `length` long
- * along `direction` from `origin`. Returns a Group of [shaft, head]. A
- * dashed shaft marks particles the detector can't see (neutrinos).
+ * along `direction` from `origin`. Returns a Group of [shaft, head]. 
  */
-export function buildArrow(origin: Vector3, direction: Vector3, length: number, color: Color, dashed = false): Group {
+export function buildArrow(origin: Vector3, direction: Vector3, length: number, color: Color): Group {
   const dir = direction.clone().normalize();
   const headLength = length * 0.25;
   const shaftEnd = origin.clone().addScaledVector(dir, length - headLength);
   const shaftGeometry = polylineGeometry([origin, shaftEnd]);
-  const shaft = dashed
-    ? new Line(shaftGeometry, new LineDashedMaterial({ color, dashSize: length * 0.08, gapSize: length * 0.06 }))
-    : new Line(shaftGeometry, new LineBasicMaterial({ color }));
-  if (dashed) {
-    shaft.computeLineDistances();
-  }
+  const shaft = new Line(shaftGeometry, new LineBasicMaterial({ color }));
 
   const head = new Mesh(new ConeGeometry(length * 0.09, headLength, 10), new MeshBasicMaterial({ color }));
   // ConeGeometry points along +Y with its center at the origin.
@@ -63,6 +58,49 @@ export function buildTrajectoryLine(points: Vector3[], color: Color): Line {
   return new Line(polylineGeometry(points), new LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
 }
 
+/** Deposit (MeV) that draws a tracker or ATAR step at its base radius. Absolute, not the event maximum. */
+export const STEP_REFERENCE_MEV = 0.1;
+
+/** Deposit (MeV) that draws a calorimeter shower marker at its base radius. */
+export const CALO_REFERENCE_MEV = 10;
+
+const RADIUS_MIN_SCALE = 0.25;
+const RADIUS_MAX_SCALE = 8;
+
+/**
+ * Tube or sphere radius from an energy deposit. `sqrt(edep / reference)`
+ * so a quiet event's hottest hit stays smaller than a real shower, clamped
+ * to 0.25×–8× the base so tiny deposits stay visible and large ones don't
+ * swallow the detector. A missing deposit keeps the base radius.
+ */
+export function depositRadius(edepMeV: number | undefined, baseRadius: number, referenceMeV: number): number {
+  if (edepMeV === undefined || !Number.isFinite(edepMeV)) {
+    return baseRadius;
+  }
+  if (!(edepMeV > 0) || !(referenceMeV > 0)) {
+    return baseRadius * RADIUS_MIN_SCALE;
+  }
+  const scale = Math.sqrt(edepMeV / referenceMeV);
+  return baseRadius * Math.min(RADIUS_MAX_SCALE, Math.max(RADIUS_MIN_SCALE, scale));
+}
+
+/**
+ * A two-point step is a cylinder on the real endpoints. A Catmull-Rom
+ * tube through only two points can bow; the cylinder cannot.
+ */
+function buildStraightStep(start: Vector3, end: Vector3, radius: number, color: Color): Mesh {
+  const delta = end.clone().sub(start);
+  const length = Math.max(delta.length(), 1e-3);
+  const geometry = new CylinderGeometry(radius, radius, length, 8);
+  const mesh = new Mesh(geometry, new MeshBasicMaterial({ color }));
+  const direction = delta.length() > 1e-8 ? delta.normalize() : new Vector3(0, 1, 0);
+  mesh.quaternion.copy(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction));
+  mesh.position.copy(start).add(end).multiplyScalar(0.5);
+  mesh.userData['stepStart'] = start.toArray();
+  mesh.userData['stepEnd'] = end.toArray();
+  return mesh;
+}
+
 /**
  * Builds a track mesh from a polyline of points.
  *
@@ -72,12 +110,16 @@ export function buildTrajectoryLine(points: Vector3[], color: Color): Line {
  * independent. THREE.Line's linewidth is unreliable across platforms, so
  * here we use a TubeGeometry along a smooth curve through the points
  * instead - visually similar (a thick, colored track) with no custom
- * shader code.
+ * shader code. A single step (two points) is a straight cylinder so the
+ * drawn segment stays on the Geant4 endpoints.
  *
  * Default radius (0.2) is scaled to detector geometry (mm): thin enough to
  * not dominate the view but thick enough to see clearly.
  */
 export function buildTrack(points: Vector3[], color: Color, radius = 0.2): Mesh {
+  if (points.length === 2) {
+    return buildStraightStep(points[0], points[1], radius, color);
+  }
   const curve = new CatmullRomCurve3(points);
   const segments = Math.max(points.length * 8, 16);
   const geometry = new TubeGeometry(curve, segments, radius, 8, false);

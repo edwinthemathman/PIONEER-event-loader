@@ -18,7 +18,7 @@ jest.mock('jsroot/geom', () => ({
 }));
 
 import { Group, Line, Mesh, BoxGeometry, CylinderGeometry, MeshBasicMaterial, MeshLambertMaterial, Object3D, Vector3 } from 'three';
-import { EventDisplay } from '../src/event-display';
+import { EventDisplay, MAGNIFIED_VIEW_FOV, magnifiedViewScale } from '../src/event-display';
 import { EXCLUDE_FROM_CAMERA_FIT } from '../src/helpers/bounding-box';
 import { EventDataLoader } from '../src/loaders/event-data-loader';
 import { ColorManager } from '../src/managers/color-manager';
@@ -69,6 +69,33 @@ describe('EventDisplay', () => {
     const geometryGroup = scene.children.find((child) => child.name === 'Geometries')!;
     expect(geometryGroup.children).toHaveLength(1);
     expect(geometryGroup.children[0].name).toBe('PIONEER');
+  });
+
+  it('hides one particle species and keeps it hidden while the time cutoff moves', async () => {
+    const eventDisplay = new EventDisplay({ elementId: 'unused' });
+    const loader = new FakeEventLoader();
+    const group = await eventDisplay.loadEvent({}, '1/1', loader);
+    const [pion] = group.children[0].children;
+    pion.userData['time'] = 5;
+    pion.userData['pdgid'] = 211;
+    const positron = pion.clone();
+    positron.userData = { time: 5, pdgid: -11 };
+    pion.parent!.add(positron);
+
+    eventDisplay.setHiddenPdgids([211]);
+    expect(pion.visible).toBe(false);
+    expect(positron.visible).toBe(true);
+
+    eventDisplay.setEventDataTimeCutoff(10);
+    expect(pion.visible).toBe(false);
+    expect(positron.visible).toBe(true);
+
+    eventDisplay.setHiddenPdgids([]);
+    expect(pion.visible).toBe(true);
+
+    eventDisplay.setEventDataTimeCutoff(3);
+    expect(pion.visible).toBe(false);
+    expect(positron.visible).toBe(false);
   });
 
   it('setEventDataTimeCutoff() hides only time-tagged objects past the cutoff', async () => {
@@ -225,28 +252,56 @@ describe('EventDisplay', () => {
 
     const ALL_GROUPS = ['AtarDetailed', 'AtarProxy', 'TrackerLayers', 'CrystalShell', 'HaloInstallation'];
 
-    it('leaves the focused part at its own baseline opacity and dims every sibling group relative to theirs', () => {
+    it('hides every other detector and magnifies the tracker to the shared view span', () => {
       const eventDisplay = new EventDisplay({ elementId: 'unused' });
       const meshes = setUpDetectorParts(eventDisplay);
+      const calo = new Group();
+      calo.name = 'RNTupleCalo';
+      const trackerHits = new Group();
+      trackerHits.name = 'RNTupleTracker';
+      const truth = new Group();
+      truth.name = 'RNTupleTruth';
+      const eventGroup = new Group();
+      eventGroup.add(calo, trackerHits, truth);
+      eventDisplay.sceneManager.addEventDataGroup(eventGroup);
 
       eventDisplay.focusOnPart('Tracker', ALL_GROUPS);
 
+      expect(meshes['TrackerLayers'].visible).toBe(true);
+      expect(meshes['CrystalShell'].visible).toBe(false);
+      expect(meshes['AtarDetailed'].visible).toBe(false);
+      expect(meshes['HaloInstallation'].visible).toBe(false);
+      expect(calo.visible).toBe(false);
+      expect(trackerHits.visible).toBe(true);
+      expect(truth.visible).toBe(true);
       expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
-      expect((meshes['CrystalShell'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3 * 0.2);
-      expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1 * 0.2);
-      expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15 * 0.2);
-      expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25 * 0.2);
+      expect(eventDisplay.sceneManager.getGeometryGroup().scale.x).toBeCloseTo(magnifiedViewScale(10));
+      expect(eventDisplay.controlsManager.getCamera().fov).toBe(MAGNIFIED_VIEW_FOV);
+      expect(eventDisplay.controlsManager.getCamera().position.length()).toBeGreaterThan(100);
     });
 
-    it('leaves both ATAR LOD groups (AtarDetailed and AtarProxy) undimmed when Atar is focused', () => {
+    it('shows the detailed ATAR and hides the proxy and the other detectors', () => {
       const eventDisplay = new EventDisplay({ elementId: 'unused' });
       const meshes = setUpDetectorParts(eventDisplay);
 
       eventDisplay.focusOnPart('Atar', ALL_GROUPS);
 
+      expect(meshes['AtarDetailed'].visible).toBe(true);
+      expect(meshes['AtarProxy'].visible).toBe(false);
+      expect(meshes['TrackerLayers'].visible).toBe(false);
       expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
-      expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25);
+    });
+
+    it('dims the halo monitor\'s surroundings instead of magnifying them', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+      const meshes = setUpDetectorParts(eventDisplay);
+
+      eventDisplay.focusOnPart('HaloMonitor', ALL_GROUPS);
+
+      expect(eventDisplay.sceneManager.getGeometryGroup().scale.x).toBe(1);
+      expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1);
       expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3 * 0.2);
+      expect(meshes['TrackerLayers'].visible).toBe(true);
     });
 
     it('is a no-op for an unknown part name', () => {
@@ -257,18 +312,41 @@ describe('EventDisplay', () => {
       expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
     });
 
-    it('clearPartFocus() restores every group to its own original baseline, not a flat 1.0', () => {
+    it('clearPartFocus() restores scale, field of view, visibility, and each group\'s baseline opacity', () => {
       const eventDisplay = new EventDisplay({ elementId: 'unused' });
       const meshes = setUpDetectorParts(eventDisplay);
+      meshes['HaloInstallation'].visible = false;
 
       eventDisplay.focusOnPart('Calorimeter', ALL_GROUPS);
       eventDisplay.clearPartFocus(ALL_GROUPS);
 
+      expect(eventDisplay.sceneManager.getGeometryGroup().scale.x).toBe(1);
+      expect(eventDisplay.sceneManager.getEventDataGroup().scale.x).toBe(1);
+      expect(eventDisplay.controlsManager.getCamera().fov).toBe(60);
+      expect(meshes['AtarDetailed'].visible).toBe(true);
+      expect(meshes['TrackerLayers'].visible).toBe(true);
+      expect(meshes['CrystalShell'].visible).toBe(true);
+      expect(meshes['HaloInstallation'].visible).toBe(false);
       expect((meshes['AtarDetailed'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.15);
       expect((meshes['AtarProxy'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.25);
       expect((meshes['TrackerLayers'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
       expect((meshes['CrystalShell'].material as MeshLambertMaterial).opacity).toBeCloseTo(0.3);
       expect((meshes['HaloInstallation'].material as MeshLambertMaterial).opacity).toBeCloseTo(1);
+    });
+  });
+
+  describe('playback speed', () => {
+    it('accepts 0.01× and rejects 0', () => {
+      const eventDisplay = new EventDisplay({ elementId: 'unused' });
+
+      eventDisplay.setPlaybackSpeedMultiplier(0.01);
+      expect(eventDisplay.getPlaybackSpeedMultiplier()).toBeCloseTo(0.01);
+
+      eventDisplay.setPlaybackSpeedMultiplier(0);
+      expect(eventDisplay.getPlaybackSpeedMultiplier()).toBeCloseTo(0.01);
+
+      eventDisplay.setPlaybackSpeedMultiplier(9);
+      expect(eventDisplay.getPlaybackSpeedMultiplier()).toBe(5);
     });
   });
 

@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, LineDashedMaterial, Mesh, Material } from 'three';
+import { Group, Object3D, Vector3, Box3, Line, BufferGeometry, BufferAttribute, LineDashedMaterial, Mesh, Material, CylinderGeometry } from 'three';
 import { SceneManager } from './managers/scene-manager';
 import { RendererManager } from './managers/renderer-manager';
 import { ControlsManager } from './managers/controls-manager';
@@ -20,7 +20,9 @@ import {
   StripState,
   accumulateStripHits,
   paintStripHits,
+  stripShown,
 } from './loaders/objects/atar-strips';
+import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
 
 export type EventDataFormat = 'json' | 'root';
 
@@ -34,7 +36,47 @@ const EMPHASIS_COLLECTIONS = [
   'RNTupleTruth',
   'RNTupleTrajectories',
   'RNTupleReco',
+  'RNTupleMomentum',
 ];
+
+/** World size (mm) a magnified ATAR, tracker, or calorimeter view is scaled up to. */
+export const MAGNIFIED_VIEW_SPAN = 150;
+
+/** Field of view used inside a magnified detector view, restored on exit. */
+export const MAGNIFIED_VIEW_FOV = 40;
+
+/** scale = targetSpan / partSpan. A non-positive span stays at 1. */
+export function magnifiedViewScale(partSpan: number, targetSpan = MAGNIFIED_VIEW_SPAN): number {
+  if (!(partSpan > 0) || !Number.isFinite(partSpan)) {
+    return 1;
+  }
+  return targetSpan / partSpan;
+}
+
+/** Event collections hidden in a magnified view unless they belong to the focused detector. */
+const ISOLATED_EVENT_COLLECTIONS = ['RNTupleTracker', 'RNTupleAtar', 'RNTupleCalo', 'RNTupleDtar', 'RNTupleHaloMon'];
+
+const MAGNIFIED_PARTS = new Set(['Atar', 'Tracker', 'Calorimeter']);
+
+/** World-space point used by the slow-motion follow camera. */
+function worldPointOf(object: Object3D): Vector3 | null {
+  const geometry = (object as Partial<Mesh>).geometry as BufferGeometry | undefined;
+  if (!geometry) {
+    return null;
+  }
+  if (geometry.type === 'CylinderGeometry') {
+    const height = (geometry as CylinderGeometry).parameters.height;
+    return object.localToWorld(new Vector3(0, height / 2, 0));
+  }
+  if (geometry.type === 'SphereGeometry' || geometry.type === 'OctahedronGeometry') {
+    return object.getWorldPosition(new Vector3());
+  }
+  const attribute = geometry.getAttribute('position');
+  if (attribute && attribute.count > 0) {
+    return object.localToWorld(new Vector3().fromBufferAttribute(attribute, attribute.count - 1));
+  }
+  return object instanceof Mesh ? object.getWorldPosition(new Vector3()) : null;
+}
 
 export interface EventDisplayConfig {
   /** ID of the DOM element the renderer's canvas will be mounted into. */
@@ -43,10 +85,17 @@ export interface EventDisplayConfig {
 
 /** One entry in EventDisplay's DETECTOR_PARTS focus config - see focusOnPart(). */
 interface DetectorPartFocus {
-  /** Name passed to focusOnCollection() to refit the camera. */
+  /** Name passed to focusOnCollection() to refit the camera. Halo only; magnified parts fit their geometry. */
   cameraTarget: string;
-  /** Top-level geometry group name(s) left at full baseline opacity; every other name passed to focusOnPart()/clearPartFocus() is dimmed. */
+  /** Geometry left visible in a magnified view, or left undimmed for the halo view. */
   geometryGroups: string[];
+  /** Hit collection kept visible when this part is magnified. */
+  eventCollection?: string;
+}
+
+interface ViewSnapshot {
+  nodes: { node: Object3D; visible: boolean }[];
+  fov: number;
 }
 
 /**
@@ -81,6 +130,8 @@ export class EventDisplay {
   private readonly FOLLOW_DIM_FACTOR = 0.1;
   private atarStrips = new Map<number, StripState>();
   private eventTimeCutoff: number | null = null;
+  /** Species the user has switched off. Kept across events, like collection visibility. */
+  private hiddenPdgids = new Set<number>();
 
   // LOD state for ATAR multi-scale zoom
   private atarBox?: Box3;
@@ -101,11 +152,14 @@ export class EventDisplay {
   // for context) rather than hidden - see focusOnPart().
   private readonly DIM_OPACITY_FACTOR = 0.2;
   private readonly DETECTOR_PARTS: Record<string, DetectorPartFocus> = {
-    Atar: { cameraTarget: 'RNTupleAtar', geometryGroups: ['AtarDetailed', 'AtarProxy'] },
-    Tracker: { cameraTarget: 'TrackerLayers', geometryGroups: ['TrackerLayers'] },
-    Calorimeter: { cameraTarget: 'CrystalShell', geometryGroups: ['CrystalShell'] },
+    Atar: { cameraTarget: 'AtarDetailed', geometryGroups: ['AtarDetailed', 'AtarCenterLine'], eventCollection: 'RNTupleAtar' },
+    Tracker: { cameraTarget: 'TrackerLayers', geometryGroups: ['TrackerLayers'], eventCollection: 'RNTupleTracker' },
+    Calorimeter: { cameraTarget: 'CrystalShell', geometryGroups: ['CrystalShell'], eventCollection: 'RNTupleCalo' },
     HaloMonitor: { cameraTarget: 'HaloInstallation', geometryGroups: ['HaloInstallation'] },
   };
+  private viewSnapshot: ViewSnapshot | null = null;
+  private activeMagnifiedPart: string | null = null;
+  private activeFocusGroups: string[] = [];
 
   // ATAR's real sandwich-layer count (see ImportManager's AtarLayer{N}
   // renaming) - used by the exploded-layer view and per-layer highlight
@@ -130,6 +184,7 @@ export class EventDisplay {
     this.container = container;
 
     this.rendererManager.init(container);
+    this.sceneManager.setEdgeResolution(container.clientWidth, container.clientHeight);
     this.controlsManager.onResize(container.clientWidth / container.clientHeight);
     this.controlsManager.init(this.rendererManager.getDomElement());
     // Event data first: hovering a hit should never be blocked by the
@@ -157,6 +212,7 @@ export class EventDisplay {
     }
     const { clientWidth, clientHeight } = this.container;
     this.rendererManager.onResize(clientWidth, clientHeight);
+    this.sceneManager.setEdgeResolution(clientWidth, clientHeight);
     this.controlsManager.onResize(clientWidth / clientHeight);
   };
 
@@ -184,11 +240,16 @@ export class EventDisplay {
   loadGeometry(geometry: Object3D, name: string): void {
     const group = this.importManager.importObject(geometry);
     this.sceneManager.addGeometry(group, name);
-    this.frameScene();
+    this.frameOrRefocus();
   }
 
   /** Loads a single event (by key) from a parsed JSON/ROOT source using the given loader, returning the resulting group so callers can later toggle its visibility or remove it. */
   async loadEvent(rawSource: unknown, eventKey: string, loader: EventDataLoader): Promise<Group> {
+    // Crystal centroids are world positions. A magnified view's scale would
+    // move them off the millimeter hit coordinates, so match at real size.
+    if (this.activeMagnifiedPart) {
+      this.sceneManager.setViewScale(1);
+    }
     // `loader` is swappable - PhoenixLoader for native JSON, JSRootEventLoader
     // for .root files - so this method doesn't need to know or care which
     // source format it's dealing with. Both just hand back a Group of
@@ -218,12 +279,13 @@ export class EventDisplay {
     this.followedTrackId = null;
     this.applyCollectionVisibility();
     this.applyEventDataEmphasis();
+    this.sceneManager.setHiddenPdgids(this.hiddenPdgids);
     this.paintAtarStrips();
     // Refit the camera to include the newly loaded event data - without
     // this, event data at a different scale/position than wherever the
     // camera was last pointed (e.g. a freshly uploaded file) would be added
     // to the scene but never actually appear on screen.
-    this.frameScene();
+    this.frameOrRefocus();
     return group;
   }
 
@@ -260,6 +322,10 @@ export class EventDisplay {
     }
     this.sceneManager.addGeometry(group, name);
 
+    // ATAR radius and crystal-adjacent caches are in real millimeters.
+    if (this.activeMagnifiedPart) {
+      this.sceneManager.setViewScale(1);
+    }
     // Cache ATAR bounding box for LOD updates
     this.cacheAtarBoundingBox();
     this.atarStripPlanes = this.findAtarStripPlanes();
@@ -268,13 +334,22 @@ export class EventDisplay {
 
     // Refit the camera to the new geometry's bounding box - without this,
     // a differently-sized detector could load off-screen from wherever the
-    // camera was previously pointed.
-    this.frameScene();
+    // camera was previously pointed. A magnified view refits that part.
+    this.frameOrRefocus();
   }
 
   /** Repositions the camera to frame everything currently loaded (geometry and event data alike). */
   private frameScene(): void {
     this.controlsManager.fitToObject(this.sceneManager.getScene());
+  }
+
+  /** Keeps a magnified detector view framed after a new event or geometry load. */
+  private frameOrRefocus(): void {
+    if (this.activeMagnifiedPart) {
+      this.focusOnPart(this.activeMagnifiedPart, this.activeFocusGroups);
+      return;
+    }
+    this.frameScene();
   }
 
   private registerCollections(eventGroup: Group): void {
@@ -291,6 +366,8 @@ export class EventDisplay {
 
   /** Reframes the camera on everything currently loaded (falls back to the hardcoded default if nothing is). */
   resetCamera(): void {
+    this.exitMagnifiedView();
+    this.activeMagnifiedPart = null;
     const geometryGroup = this.sceneManager.getGeometryGroup();
     if (geometryGroup.children.length === 0) {
       this.controlsManager.resetCamera();
@@ -352,33 +429,176 @@ export class EventDisplay {
   }
 
   /**
-   * Focuses the camera on one named detector part (see DETECTOR_PARTS) and
-   * dims every other top-level geometry group so the focused part stands
-   * out while unfocused parts stay visible for context, rather than being
-   * hidden outright. `allGeometryGroupNames` is supplied by the caller
-   * (the app layer's own list of every fixed geometry-group name it
-   * manages, e.g. its geometry-visibility checkbox list) rather than
-   * hardcoded here a second time. Unknown part names are a no-op.
+   * Focuses one detector part. ATAR, the tracker bullet, and the calorimeter
+   * each get an isolated view: every other detector is hidden and the part
+   * (plus its hits) is scaled to MAGNIFIED_VIEW_SPAN so the camera can frame
+   * it from a comfortable distance. The halo monitor keeps the older
+   * dim-and-frame behavior. Unknown part names are a no-op.
+   * `allGeometryGroupNames` is the app's checkbox list, not a second copy
+   * of the geometry tree.
    */
   focusOnPart(part: string, allGeometryGroupNames: string[]): void {
     const config = this.DETECTOR_PARTS[part];
     if (!config) {
       return;
     }
-    this.focusOnCollection(config.cameraTarget);
-    for (const name of allGeometryGroupNames) {
-      this.sceneManager.setGeometryOpacityFactor(
-        name,
-        config.geometryGroups.includes(name) ? 1 : this.DIM_OPACITY_FACTOR,
-      );
+    this.exitMagnifiedView();
+    if (!MAGNIFIED_PARTS.has(part)) {
+      this.activeMagnifiedPart = null;
+      this.focusOnCollection(config.cameraTarget);
+      for (const name of allGeometryGroupNames) {
+        this.sceneManager.setGeometryOpacityFactor(name, config.geometryGroups.includes(name) ? 1 : this.DIM_OPACITY_FACTOR);
+      }
+      this.anchorMomentumArrows('atar');
+      return;
     }
-  }
 
-  /** Restores every top-level geometry group to its own baseline opacity, undoing focusOnPart()'s dimming. */
-  clearPartFocus(allGeometryGroupNames: string[]): void {
     for (const name of allGeometryGroupNames) {
       this.sceneManager.setGeometryOpacityFactor(name, 1);
     }
+    this.viewSnapshot = this.captureView(allGeometryGroupNames);
+    this.activeMagnifiedPart = part;
+    this.activeFocusGroups = [...allGeometryGroupNames];
+    for (const name of allGeometryGroupNames) {
+      this.setNamedVisible(this.sceneManager.getGeometryGroup(), name, config.geometryGroups.includes(name));
+    }
+    for (const name of ISOLATED_EVENT_COLLECTIONS) {
+      if (name === config.eventCollection) {
+        continue;
+      }
+      this.setNamedVisible(this.sceneManager.getEventDataGroup(), name, false);
+    }
+
+    const span = this.partSpan(config.geometryGroups);
+    this.sceneManager.setViewScale(magnifiedViewScale(span));
+    const camera = this.controlsManager.getCamera();
+    camera.fov = MAGNIFIED_VIEW_FOV;
+    camera.updateProjectionMatrix();
+    this.fitNamedGeometry(config.geometryGroups);
+    this.anchorMomentumArrows(part === 'Calorimeter' ? 'calo' : 'atar');
+  }
+
+  /** Restores scale, field of view, visibility, and opacity after focusOnPart(). */
+  clearPartFocus(allGeometryGroupNames: string[]): void {
+    this.exitMagnifiedView();
+    this.activeMagnifiedPart = null;
+    for (const name of allGeometryGroupNames) {
+      this.sceneManager.setGeometryOpacityFactor(name, 1);
+    }
+    this.anchorMomentumArrows('atar');
+  }
+
+  private captureView(geometryNames: string[]): ViewSnapshot {
+    const names = new Set([...geometryNames, ...ISOLATED_EVENT_COLLECTIONS]);
+    const nodes: ViewSnapshot['nodes'] = [];
+    const grab = (root: Object3D) => {
+      root.traverse((node) => {
+        if (names.has(node.name)) {
+          nodes.push({ node, visible: node.visible });
+        }
+      });
+    };
+    grab(this.sceneManager.getGeometryGroup());
+    grab(this.sceneManager.getEventDataGroup());
+    return { nodes, fov: this.controlsManager.getCamera().fov };
+  }
+
+  private exitMagnifiedView(): void {
+    if (this.viewSnapshot) {
+      for (const { node, visible } of this.viewSnapshot.nodes) {
+        node.visible = visible;
+      }
+      const camera = this.controlsManager.getCamera();
+      camera.fov = this.viewSnapshot.fov;
+      camera.updateProjectionMatrix();
+      this.viewSnapshot = null;
+    }
+    this.sceneManager.setViewScale(1);
+  }
+
+  private setNamedVisible(root: Object3D, name: string, visible: boolean): void {
+    root.traverse((node) => {
+      if (node.name === name) {
+        node.visible = visible;
+      }
+    });
+  }
+
+  /** Longest side of the named geometry, in real millimeters (call at scale 1). */
+  private partSpan(names: string[]): number {
+    this.sceneManager.getGeometryGroup().updateMatrixWorld(true);
+    const box = new Box3();
+    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box);
+    if (box.isEmpty()) {
+      return 0;
+    }
+    const size = box.getSize(new Vector3());
+    return Math.max(size.x, size.y, size.z);
+  }
+
+  private fitNamedGeometry(names: string[]): void {
+    this.sceneManager.getGeometryGroup().updateMatrixWorld(true);
+    const box = new Box3();
+    this.unionNamed(this.sceneManager.getGeometryGroup(), names, box);
+    this.controlsManager.fitToBox(box, 1.8, 0);
+  }
+
+  private unionNamed(root: Object3D, names: string[], box: Box3): void {
+    const wanted = new Set(names);
+    root.traverse((node) => {
+      if (wanted.has(node.name)) {
+        expandBoxExcludingFlagged(box, node);
+      }
+    });
+  }
+
+  private anchorMomentumArrows(anchor: 'atar' | 'calo'): void {
+    const collection = this.currentEventGroup()?.getObjectByName(MOMENTUM_COLLECTION);
+    placeMomentumArrows(collection instanceof Group ? collection : undefined, anchor);
+  }
+
+  /**
+   * Parks the camera on the followed particle's latest point at or before
+   * `cutoff`. The offset is a fraction of the magnified view span when one
+   * is open, so the chase still frames the particle after a scale change.
+   */
+  frameFollowedParticle(cutoff: number | null): boolean {
+    if (this.followedTrackId === null) {
+      return false;
+    }
+    const point = this.latestPointForTrack(this.followedTrackId, cutoff);
+    if (!point) {
+      return false;
+    }
+    const distance = (this.activeMagnifiedPart ? MAGNIFIED_VIEW_SPAN : 80) * 0.45;
+    const camera = this.controlsManager.getCamera();
+    camera.position.copy(point).add(new Vector3(distance, distance * 0.35, distance));
+    camera.lookAt(point);
+    return true;
+  }
+
+  private latestPointForTrack(trackID: number, cutoff: number | null): Vector3 | null {
+    const skip = new Set(['RNTupleTruth', 'RNTupleMomentum', 'RNTupleTrajectories', 'RNTupleReco', 'SoftSecondaries']);
+    let bestTime = -Infinity;
+    let best: Vector3 | null = null;
+    const visit = (node: Object3D, skipped: boolean) => {
+      const skipHere = skipped || skip.has(node.name);
+      if (!skipHere && node.userData['trackID'] === trackID && typeof node.userData['time'] === 'number') {
+        const time = node.userData['time'] as number;
+        if ((cutoff === null || time <= cutoff) && time >= bestTime) {
+          const point = worldPointOf(node);
+          if (point) {
+            bestTime = time;
+            best = point;
+          }
+        }
+      }
+      for (const child of node.children) {
+        visit(child, skipHere);
+      }
+    };
+    visit(this.sceneManager.getEventDataGroup(), false);
+    return best;
   }
 
   /**
@@ -633,8 +853,21 @@ export class EventDisplay {
     }
   }
 
+  /** Shows or hides one particle species everywhere it is drawn. Remembered across events. */
+  setHiddenPdgids(pdgids: Iterable<number>): void {
+    this.hiddenPdgids = new Set(pdgids);
+    this.sceneManager.setHiddenPdgids(this.hiddenPdgids);
+    this.paintAtarStrips();
+  }
+
   private paintAtarStrips(): void {
-    paintStripHits(this.atarStripPlanes, this.atarStrips, this.eventTimeCutoff, this.followedTrackId);
+    const strips = new Map<number, StripState>();
+    for (const [pxlID, strip] of this.atarStrips) {
+      if (stripShown(strip, this.hiddenPdgids)) {
+        strips.set(pxlID, strip);
+      }
+    }
+    paintStripHits(this.atarStripPlanes, strips, this.eventTimeCutoff, this.followedTrackId);
   }
 
   /** Caches the ATAR geometry's bounding box for use by LOD distance checks. */
@@ -720,8 +953,10 @@ export class EventDisplay {
       return;
     }
 
-    // If user has manually toggled one of the LOD layers, don't auto-update
-    if (this.atarLodManualOverride) {
+    // If user has manually toggled one of the LOD layers, don't auto-update.
+    // A magnified view also owns visibility: LOD would otherwise pop the
+    // ATAR back on top of the tracker or calorimeter.
+    if (this.atarLodManualOverride || this.activeMagnifiedPart) {
       return;
     }
 
@@ -812,6 +1047,6 @@ export class EventDisplay {
 
   /** Sets the playback speed multiplier for particle animations. */
   setPlaybackSpeedMultiplier(multiplier: number): void {
-    this.playbackSpeedMultiplier = Math.max(0.1, Math.min(5, multiplier)); // Clamp between 0.1x and 5x
+    this.playbackSpeedMultiplier = Math.max(0.01, Math.min(5, multiplier));
   }
 }

@@ -1,5 +1,6 @@
 import { Mesh, BoxGeometry, MeshLambertMaterial, Group } from 'three';
-import { SceneManager } from '../src/managers/scene-manager';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { SceneManager, crystalEdgeWidth } from '../src/managers/scene-manager';
 import { heatColor } from '../src/helpers/heat-color';
 
 function addCrystal(sceneManager: SceneManager): Mesh {
@@ -33,6 +34,29 @@ describe('SceneManager calorimeter crystal lighting', () => {
     expect(crystal.renderOrder).toBe(2);
     expect(crystal.userData['litEdep']).toBe(34.5);
     expect(sceneManager.getLitCrystals()).toEqual([crystal]);
+  });
+
+  it('draws a thicker outline on a hotter crystal and keeps the heat fill', () => {
+    const hot = addCrystal(sceneManager);
+    const cool = addCrystal(sceneManager);
+    const unlit = hot.material;
+
+    sceneManager.lightCrystal(hot, { edep: 30, time: 0, fraction: 1 });
+    sceneManager.lightCrystal(cool, { edep: 0.5, time: 0, fraction: 0.1 });
+
+    expect(hot.material).not.toBe(unlit);
+    const hotEdge = hot.children[0] as unknown as { material: LineMaterial };
+    const coolEdge = cool.children[0] as unknown as { material: LineMaterial };
+    expect(hotEdge.material).toBeInstanceOf(LineMaterial);
+    expect(hotEdge.material.linewidth).toBe(crystalEdgeWidth(1));
+    expect(coolEdge.material.linewidth).toBe(crystalEdgeWidth(0.1));
+    expect(hotEdge.material.linewidth).toBeGreaterThan(coolEdge.material.linewidth * 5);
+    expect(hotEdge.material.color.getHex()).toBe(0x000000);
+    expect(coolEdge.material.color.getHex()).toBe(0x000000);
+
+    sceneManager.setEventDataTimeCutoff(0);
+    sceneManager.lightCrystal(hot, { edep: 30, time: 10, fraction: 1 });
+    expect((hot.userData['energyEdge'] as { visible: boolean }).visible).toBe(false);
   });
 
   it('colors cooler crystals differently from the hottest', () => {
@@ -77,6 +101,25 @@ describe('SceneManager calorimeter crystal lighting', () => {
 
     sceneManager.setEventDataTimeCutoff(null);
     expect(crystal.userData['lit']).toBe(true);
+  });
+
+  it('turns a crystal off only when every species that showered in it is hidden', () => {
+    const crystal = addCrystal(sceneManager);
+    const unlit = crystal.material;
+    sceneManager.lightCrystal(crystal, { edep: 20, time: 0, fraction: 1, pdgids: [-11, 211] });
+
+    sceneManager.setHiddenPdgids([-11]);
+    expect(crystal.userData['lit']).toBe(true);
+    expect(crystal.material).not.toBe(unlit);
+
+    sceneManager.setHiddenPdgids([-11, 211]);
+    expect(crystal.userData['lit']).toBe(false);
+    expect(crystal.material).toBe(unlit);
+    expect((crystal.children[0] as { visible: boolean }).visible).toBe(false);
+
+    sceneManager.setHiddenPdgids([]);
+    expect(crystal.userData['lit']).toBe(true);
+    expect(crystal.material).not.toBe(unlit);
   });
 
   it('keeps a lit crystal bright when the calorimeter is dimmed, but dims its unlit state', () => {

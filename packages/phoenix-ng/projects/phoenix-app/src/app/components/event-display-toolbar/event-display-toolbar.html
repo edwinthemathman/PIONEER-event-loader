@@ -9,18 +9,27 @@
       <button type="button" [class.active]="focusedPart === 'HaloMonitor'" (click)="onFocusPart('HaloMonitor')">Halo Monitor</button>
     </div>
 
-    <label class="speed-control">
-      Camera speed
-      <input
-        type="range"
-        min="0"
-        max="1000"
-        step="50"
-        [value]="cameraMoveSpeed"
-        (change)="onCameraMoveSpeedChange($event)"
-      />
-      <span>{{ cameraMoveSpeed | number: '1.0-0' }}</span>
-    </label>
+      <label class="speed-control">
+        Camera speed
+        <input
+          type="range"
+          min="0"
+          max="1000"
+          step="1"
+          [value]="cameraMoveSpeed"
+          (change)="onCameraMoveSpeedChange($event)"
+        />
+        <input
+          class="speed-number"
+          type="number"
+          min="0"
+          max="1000"
+          step="1"
+          aria-label="Camera speed"
+          [value]="cameraMoveSpeed"
+          (change)="onCameraMoveSpeedChange($event)"
+        />
+      </label>
   </div>
 
   @if (focusedPart === 'Atar' && atarLayerCount > 0) {
@@ -84,9 +93,19 @@
         Playback speed
         <input
           type="range"
-          min="0.1"
+          min="0.01"
           max="5"
-          step="0.1"
+          step="0.01"
+          [value]="playbackSpeedMultiplier"
+          (change)="onPlaybackSpeedMultiplierChange($event)"
+        />
+        <input
+          class="speed-number"
+          type="number"
+          min="0.01"
+          max="5"
+          step="0.01"
+          aria-label="Playback speed"
           [value]="playbackSpeedMultiplier"
           (change)="onPlaybackSpeedMultiplierChange($event)"
         />
@@ -194,6 +213,13 @@
         </button>
         <label
           class="activity-toggle"
+          title="Play at 0.05× and, while a particle is followed, keep the camera on its latest hit."
+        >
+          <input type="checkbox" [checked]="slowMotion" (change)="onSlowMotionChange($event)" />
+          Slow motion
+        </label>
+        <label
+          class="activity-toggle"
           title="Pace playback by how many hits have appeared instead of real nanoseconds - dense bursts (like the initial pion decay) play out visibly, and long quiet gaps (like waiting for a muon to decay) are skipped through quickly."
         >
           <input type="checkbox" [checked]="activityScaled" (change)="onActivityScaledChange($event)" />
@@ -224,10 +250,16 @@
         @if (speciesCounts.length) {
           <span class="species-legend">
             @for (species of speciesCounts; track species.pdgid) {
-              <span class="species-chip">
+              <label class="species-chip" [class.hidden-species]="!species.shown" [title]="'Show or hide ' + species.label">
+                <input
+                  type="checkbox"
+                  [checked]="species.shown"
+                  [attr.aria-label]="'Show ' + species.label"
+                  (change)="onSpeciesVisibility(species.pdgid, $event)"
+                />
                 <span class="swatch" [style.background]="species.color"></span>
                 {{ species.label }} {{ species.visible }}/{{ species.total }}
-              </span>
+              </label>
             }
           </span>
         }
