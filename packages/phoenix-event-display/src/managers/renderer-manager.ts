@@ -53,6 +53,10 @@ export class RendererManager {
     this.bloomEnabled = enabled;
   }
 
+  isBloomEnabled(): boolean {
+    return this.bloomEnabled;
+  }
+
   render(scene: Scene, camera: Camera): void {
     if (!this.renderer) {
       return;

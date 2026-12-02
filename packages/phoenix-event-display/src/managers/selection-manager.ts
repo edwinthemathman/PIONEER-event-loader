@@ -40,12 +40,23 @@ export class SelectionManager {
   // fire far more often than 60fps, and candidates can include 1000+ ATAR
   // hit meshes, so raycasting on every raw event would be wasteful.
   private hoverFramePending = false;
+  // A drag (orbiting the camera) ends in a click event too; ignore clicks that moved further than this.
+  private pointerDownAt: { x: number; y: number } | null = null;
+  private readonly CLICK_MAX_DRAG_PX = 5;
 
   init(camera: Camera, renderer: WebGLRenderer, candidates: Object3D[]): void {
     this.camera = camera;
     this.renderer = renderer;
     this.candidates = candidates;
-    renderer.domElement.addEventListener('click', (event) => this.onMouseClick(event));
+    renderer.domElement.addEventListener('pointerdown', (event) => (this.pointerDownAt = { x: event.clientX, y: event.clientY }));
+    renderer.domElement.addEventListener('click', (event) => {
+      const down = this.pointerDownAt;
+      this.pointerDownAt = null;
+      if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > this.CLICK_MAX_DRAG_PX) {
+        return;
+      }
+      this.onMouseClick(event);
+    });
     renderer.domElement.addEventListener('pointermove', (event) => this.onPointerMove(event));
     renderer.domElement.addEventListener('pointerleave', () => this.onPointerLeave());
   }

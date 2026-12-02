@@ -21,3 +21,4 @@ export * from './helpers/pick';
 export * from './helpers/volume-key';
 export * from './helpers/direction-match';
 export * from './helpers/crystal-matcher';
+export * from './views/atar-view-controller';

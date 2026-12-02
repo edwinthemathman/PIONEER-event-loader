@@ -1,4 +1,5 @@
 import { Box3, Object3D, PerspectiveCamera, Vector3 } from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FreeCameraControls } from './free-camera-controls';
 import { DEFAULT_CAMERA } from '../helpers/constants';
 import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
@@ -12,6 +13,9 @@ import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
 export class ControlsManager {
   private readonly camera: PerspectiveCamera;
   private controls?: FreeCameraControls;
+  private orbit?: OrbitControls;
+  private domElement?: HTMLElement;
+  private clickToLookBeforeOrbit = true;
 
   constructor(aspect: number) {
     this.camera = new PerspectiveCamera(
@@ -24,6 +28,7 @@ export class ControlsManager {
   }
 
   init(domElement: HTMLElement): void {
+    this.domElement = domElement;
     this.controls = new FreeCameraControls(this.camera, domElement);
   }
 
@@ -32,7 +37,83 @@ export class ControlsManager {
   }
 
   update(): void {
+    if (this.orbit?.enabled) {
+      this.orbit.update();
+      return;
+    }
     this.controls?.update();
+  }
+
+  /**
+   * Switches to orbiting around `target` (drag to rotate, wheel to zoom,
+   * right-drag to pan) - easier than flying for inspecting one small part.
+   * `null` returns to the fly camera.
+   */
+  setOrbitTarget(target: Vector3 | null): void {
+    if (target) {
+      if (!this.orbit && this.domElement) {
+        this.orbit = new OrbitControls(this.camera, this.domElement);
+        this.orbit.enableDamping = true;
+        this.orbit.dampingFactor = 0.15;
+      }
+      if (!this.orbit) {
+        return;
+      }
+      if (!this.orbit.enabled || !this.isOrbiting()) {
+        this.clickToLookBeforeOrbit = this.controls?.clickToLook ?? true;
+      }
+      this.orbit.enabled = true;
+      this.orbit.target.copy(target);
+      this.orbit.update();
+      if (this.controls) {
+        this.controls.enabled = false;
+        this.controls.clickToLook = false;
+      }
+      if (typeof document !== 'undefined' && document.pointerLockElement) {
+        document.exitPointerLock();
+      }
+      return;
+    }
+    if (this.orbit?.enabled) {
+      this.orbit.enabled = false;
+      if (this.controls) {
+        this.controls.enabled = true;
+        this.controls.clickToLook = this.clickToLookBeforeOrbit;
+      }
+    }
+  }
+
+  isOrbiting(): boolean {
+    return !!this.orbit?.enabled;
+  }
+
+  /**
+   * Looks at `box` from a fixed side: 'beam' down the beam (+z toward the
+   * viewer), 'side' from +x, 'top' from +y, 'iso' from the usual corner.
+   */
+  viewFrom(box: Box3, side: 'beam' | 'side' | 'top' | 'iso', paddingFactor = 2.2): void {
+    if (box.isEmpty()) {
+      return;
+    }
+    const size = box.getSize(new Vector3());
+    const center = box.getCenter(new Vector3());
+    const distance = (Math.max(size.x, size.y, size.z) || 1) * paddingFactor;
+    const offsets: Record<typeof side, Vector3> = {
+      beam: new Vector3(0, 0, -1),
+      side: new Vector3(1, 0, 0),
+      top: new Vector3(0, 1, 0.0001),
+      iso: new Vector3(1, 0.5, 1).normalize(),
+    };
+    this.camera.near = Math.max(distance / 100, 0.001);
+    this.camera.far = Math.max(distance * 20, 10);
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(center).addScaledVector(offsets[side], distance);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(center);
+    if (this.orbit?.enabled) {
+      this.orbit.target.copy(center);
+      this.orbit.update();
+    }
   }
 
   onResize(aspect: number): void {

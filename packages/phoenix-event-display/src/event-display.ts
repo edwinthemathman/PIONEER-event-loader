@@ -18,6 +18,8 @@ import {
   paintStripHits,
   stripShown,
 } from './loaders/objects/atar-strips';
+import { AtarViewController, AtarViewPreset } from './views/atar-view-controller';
+import { thetaPhiDeg } from './helpers/direction-match';
 import { MOMENTUM_COLLECTION, placeMomentumArrows } from './loaders/momentum-link';
 
 /** Event-data collections that take part in layer highlighting and particle-follow dimming. */
@@ -104,6 +106,10 @@ export class EventDisplay {
   readonly selectionManager = new SelectionManager();
   readonly pickManager = new PickManager();
   readonly importManager = new ImportManager();
+  /** The dedicated ATAR view (see enterAtarView()). */
+  readonly atarView: AtarViewController;
+  private crystalIndex: CrystalInfo[] = [];
+  private bloomBeforeAtarView = true;
 
   private container?: HTMLElement;
   private animationHandle?: number;
@@ -158,6 +164,17 @@ export class EventDisplay {
 
   constructor(private readonly config: EventDisplayConfig) {
     this.controlsManager = new ControlsManager(1);
+    this.atarView = new AtarViewController({
+      geometryGroup: () => this.sceneManager.getGeometryGroup(),
+      eventGroup: () => this.currentEventGroup(),
+      atarBox: () => this.atarBox,
+      layerNodes: () => this.getAtarLayerNodes(),
+      crystalIndex: () => this.crystalIndex,
+      truthDecays: () => this.getEventTruth()?.decays ?? [],
+      crystalDeposits: () => this.getCaloCrystals(),
+      setConeMatches: (matches) => this.sceneManager.setConeMatches(matches),
+      atarRenderMode: () => this.atarRenderMode,
+    });
   }
 
   /** Sets up the renderer/scene/camera/controls and starts the render loop. */
@@ -180,6 +197,9 @@ export class EventDisplay {
     ]);
 
     this.selectionManager.onSelectionChange(({ object, instanceId, shiftKey }) => {
+      if (this.atarView.handleClick(object, shiftKey)) {
+        return;
+      }
       // Shift+click keeps meaning "follow this particle"; a plain click picks.
       if (this.pickManager.active && !shiftKey) {
         this.pickManager.select(this.sceneManager.getScene(), object, instanceId);
@@ -246,7 +266,8 @@ export class EventDisplay {
       this.sceneManager.setViewScale(1);
     }
     loader.setAtarRenderMode(this.atarRenderMode);
-    loader.setCrystalIndex(buildCrystalIndex(this.sceneManager.getGeometryGroup()));
+    this.crystalIndex = buildCrystalIndex(this.sceneManager.getGeometryGroup());
+    loader.setCrystalIndex(this.crystalIndex);
     loader.setCrystalHighlightCallback((crystal: CrystalInfo, energy: CrystalEnergy) => {
       this.sceneManager.lightCrystal(crystal.mesh, energy);
     });
@@ -265,6 +286,10 @@ export class EventDisplay {
     // camera was last pointed (e.g. a freshly uploaded file) would be added
     // to the scene but never actually appear on screen.
     this.frameOrRefocus();
+    this.atarView.onEventLoaded(eventKey);
+    if (this.atarView.active) {
+      this.aimAtarViewCamera(null);
+    }
     return group;
   }
 
@@ -332,6 +357,7 @@ export class EventDisplay {
 
   clearEvent(): void {
     this.pickManager.clear(this.sceneManager.getScene());
+    this.sceneManager.setConeMatches(new Map());
     this.sceneManager.resetLitCrystals();
     this.sceneManager.clearEventData();
     this.atarStrips = new Map();
@@ -611,7 +637,66 @@ export class EventDisplay {
       );
     }
     this.highlightedAtarLayer = index;
+    this.atarView.setHighlightedLayer(index);
     this.applyEventDataEmphasis();
+  }
+
+  /**
+   * Opens the dedicated ATAR view: the magnified ATAR on its own, drawn as
+   * outlines, with an orbit camera, no bloom and the hit/vector tools of
+   * AtarViewController. `allGeometryGroupNames` is the same list
+   * focusOnPart() takes.
+   */
+  enterAtarView(allGeometryGroupNames: string[]): void {
+    this.focusOnPart('Atar', allGeometryGroupNames);
+    this.atarView.enter();
+    this.atarView.setHighlightedLayer(this.highlightedAtarLayer);
+    this.bloomBeforeAtarView = this.rendererManager.isBloomEnabled();
+    this.rendererManager.setBloomEnabled(false);
+    this.aimAtarViewCamera('iso');
+  }
+
+  /** Leaves the ATAR view and returns to the whole-detector view. Vectors and their calo matches stay. */
+  exitAtarView(allGeometryGroupNames: string[]): void {
+    if (!this.atarView.active) {
+      return;
+    }
+    this.atarView.exit();
+    this.controlsManager.setOrbitTarget(null);
+    this.rendererManager.setBloomEnabled(this.bloomBeforeAtarView);
+    this.clearPartFocus(allGeometryGroupNames);
+    this.frameScene();
+  }
+
+  /** Points the ATAR view's camera from one side (null keeps the current angle and only re-centres the orbit). */
+  setAtarViewPreset(preset: AtarViewPreset): void {
+    this.aimAtarViewCamera(preset);
+  }
+
+  private aimAtarViewCamera(preset: AtarViewPreset | null): void {
+    const box = this.atarView.worldAtarBox();
+    if (!box) {
+      return;
+    }
+    this.controlsManager.setOrbitTarget(box.getCenter(new Vector3()));
+    if (preset) {
+      this.controlsManager.viewFrom(box, preset);
+    }
+  }
+
+  /**
+   * Every calorimeter crystal as seen from the ATAR centre (θ from +z, φ from
+   * +x, degrees), with this event's energy and time where it fired - the
+   * calo map's cells.
+   */
+  getCaloMap(): Array<{ volumeId: number; theta: number; phi: number; edep: number; time: number | null }> {
+    const center = this.atarBox?.getCenter(new Vector3()) ?? new Vector3();
+    const deposits = new Map(this.getCaloCrystals().map((c) => [c.caloID, c] as const));
+    return this.crystalIndex.map((crystal) => {
+      const { theta, phi } = thetaPhiDeg(crystal.centroid.clone().sub(center));
+      const deposit = deposits.get(crystal.volumeId);
+      return { volumeId: crystal.volumeId, theta, phi, edep: deposit?.edep ?? 0, time: deposit?.time ?? null };
+    });
   }
 
   /**

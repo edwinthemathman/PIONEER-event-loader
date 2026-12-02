@@ -38,6 +38,7 @@ export class SceneManager {
   private readonly geometries: Group;
   private readonly eventData: Group;
   private readonly litCrystals = new Set<Mesh>();
+  private readonly coneCrystals = new Set<Mesh>();
   private readonly edgeMaterials: LineMaterial[] = [];
   private readonly edgeResolution = new Vector2(800, 600);
   private timeCutoff: number | null = null;
@@ -368,6 +369,71 @@ export class SceneManager {
       }
     }
     this.litCrystals.clear();
+  }
+
+  /**
+   * Outlines the crystals that lie inside an ATAR-view direction cone, in the
+   * vector's colour. Replaces the previous set; an empty map clears them.
+   * Drawn on top of everything so the match reads from any angle.
+   */
+  setConeMatches(matches: Map<Mesh, Color>): void {
+    for (const crystal of this.coneCrystals) {
+      this.removeEdge(crystal, 'coneEdge');
+    }
+    this.coneCrystals.clear();
+    for (const [crystal, color] of matches) {
+      const lines = this.buildEdge(crystal, color, 5);
+      if (!lines) {
+        continue;
+      }
+      lines.material.depthTest = false;
+      lines.scale.setScalar(1.03);
+      lines.renderOrder = 6;
+      crystal.add(lines);
+      crystal.userData['coneEdge'] = lines;
+      this.coneCrystals.add(crystal);
+    }
+  }
+
+  /** Crystals currently outlined by setConeMatches(). */
+  getConeMatches(): Mesh[] {
+    return [...this.coneCrystals];
+  }
+
+  private buildEdge(crystal: Mesh, color: Color | number, width: number): LineSegments2 | null {
+    const edges = new EdgesGeometry(crystal.geometry, 30);
+    const position = edges.getAttribute('position');
+    if (!position || position.count < 2) {
+      edges.dispose();
+      return null;
+    }
+    const geometry = new LineSegmentsGeometry();
+    geometry.fromEdgesGeometry(edges);
+    edges.dispose();
+    const material = new LineMaterial({ color, linewidth: width, transparent: false });
+    material.resolution.copy(this.edgeResolution);
+    this.edgeMaterials.push(material);
+    const lines = new LineSegments2(geometry, material);
+    lines.raycast = () => {
+      // Decoration: the crystal mesh owns hover.
+    };
+    return lines;
+  }
+
+  private removeEdge(crystal: Mesh, key: string): void {
+    const lines = crystal.userData[key] as LineSegments2 | undefined;
+    if (!lines) {
+      return;
+    }
+    crystal.remove(lines);
+    lines.geometry.dispose();
+    const material = lines.material as LineMaterial;
+    material.dispose();
+    const index = this.edgeMaterials.indexOf(material);
+    if (index >= 0) {
+      this.edgeMaterials.splice(index, 1);
+    }
+    delete crystal.userData[key];
   }
 
   /** A numbered PDG ID stays visible unless the user hid that species. Untagged objects are left alone. */
