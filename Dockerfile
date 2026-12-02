@@ -11,7 +11,10 @@ WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/phoenix-event-display/package.json packages/phoenix-event-display/
 COPY packages/phoenix-ng/package.json packages/phoenix-ng/
-RUN npm ci
+# Retries and a persistent npm cache: a dropped connection no longer restarts
+# the whole download, packages already fetched are reused on the next attempt.
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --fetch-retries=6 --fetch-retry-mintimeout=5000 --fetch-retry-maxtimeout=120000 --fetch-timeout=600000 --prefer-offline
 COPY packages ./packages
 RUN sh -c 'bad=$(grep -l "^version https://git-lfs" packages/phoenix-ng/projects/phoenix-app/public/assets/files/root/simulations/*.root 2>/dev/null || true); \
     if [ -n "$bad" ]; then echo "ERROR: these simulation files are Git LFS pointers, not data:"; echo "$bad"; echo "Run: git lfs install && git lfs pull   (then build again)"; exit 1; fi'
