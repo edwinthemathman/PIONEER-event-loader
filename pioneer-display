@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Open a PIONEER run folder in the event display.
+#
+#   ./pioneer-display [folder] [--port N] [--build]
+#
+# Serves the display on http://localhost:8080 (or --port) with every
+# *_sim.root, *_rec.root and geometry file (.gdml, .root, .tg, .obj, .stl,
+# .ply, .gltf, .glb) in the folder listed in the app. The folder is mounted
+# read-only and nothing leaves your machine. Ctrl+C stops it.
+#
+# Uses the published image; --build (or PIONEER_DISPLAY_IMAGE=local) builds
+# it from this checkout instead.
+set -euo pipefail
+
+IMAGE=${PIONEER_DISPLAY_IMAGE:-ghcr.io/edwinthemathman/pioneer-event-display:latest}
+PORT=8080
+FOLDER=.
+BUILD=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) PORT=$2; shift 2 ;;
+    --port=*) PORT=${1#*=}; shift ;;
+    --build) BUILD=1; shift ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) FOLDER=$1; shift ;;
+  esac
+done
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Docker is not installed. Without Docker, open the web version and drop your run folder onto it." >&2
+  exit 1
+fi
+if [ ! -d "$FOLDER" ]; then
+  echo "No such folder: $FOLDER" >&2
+  exit 1
+fi
+FOLDER=$(cd "$FOLDER" && pwd)
+
+if [ "$BUILD" = 1 ] || [ "$IMAGE" = local ]; then
+  IMAGE=pioneer-event-display:local
+  docker build -t "$IMAGE" "$(cd "$(dirname "$0")" && pwd)"
+fi
+
+echo "PIONEER event display: http://localhost:$PORT  (folder: $FOLDER, Ctrl+C to stop)"
+TTY=$([ -t 0 ] && echo -it || true)
+# shellcheck disable=SC2086
+exec docker run --rm $TTY -p "$PORT:80" -v "$FOLDER:/data:ro" "$IMAGE"

@@ -21,6 +21,9 @@ RUN sh -c 'bad=$(grep -l "^version https://git-lfs" packages/phoenix-ng/projects
 RUN npm run build
 
 FROM nginx:1.27-alpine
+LABEL org.opencontainers.image.title="PIONEER event display" \
+      org.opencontainers.image.description="Browser event display for PIONEER simulations: mount a run folder at /data" \
+      org.opencontainers.image.source="https://github.com/edwinthemathman/PIONEER-event-loader"
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY docker/10-user-data.sh /docker-entrypoint.d/10-user-data.sh
 RUN chmod +x /docker-entrypoint.d/10-user-data.sh

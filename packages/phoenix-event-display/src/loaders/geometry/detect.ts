@@ -124,13 +124,21 @@ export async function readSimGeometryInfo(source: Source): Promise<SimGeometryIn
   const file = await openFile(source as string);
   const key = file.fKeys.find((k: { fClassName: string }) => k.fClassName === 'PIGeoHeader');
   if (!key) return none;
+  // The volume maps inside PIGeoHeader are unordered_maps jsroot can't stream (it logs an error
+  // per map and reads them as null); the strings we need come through. Keep those expected
+  // messages out of the console so they don't look like a failure.
+  const consoleError = console.error;
+  console.error = (...args: unknown[]): void => {
+    if (!String(args[0]).startsWith('failed to create streamer')) consoleError(...args);
+  };
   try {
-    // The volume maps inside PIGeoHeader are unordered_maps jsroot can't stream; the strings come through.
     const header = await file.readObject(`${key.fName};${key.fCycle}`);
     const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
     return { geometrySha1: str(header?.fGeometrySHA1)?.toLowerCase() ?? null, gdmlSha1: str(header?.fGDMLSHA1)?.toLowerCase() ?? null, gdmlPath: str(header?.fGDMLPath) };
   } catch {
     return none;
+  } finally {
+    console.error = consoleError;
   }
 }
 
