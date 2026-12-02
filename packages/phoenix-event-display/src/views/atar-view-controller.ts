@@ -127,7 +127,8 @@ const STYLE_KEY = '__atarViewStyle';
 const VECTOR_COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#9333ea', '#0891b2', '#db2777', '#65a30d'];
 /** How far a selected vector's ray is drawn - past the calorimeter (mm). */
 const RAY_LENGTH_MM = 2000;
-const LAYER_LABEL_EVERY = 4;
+// 24 layers sit in ~7 mm: label every 8th (plus the last) so the numbers stay readable from any angle.
+const LAYER_LABEL_EVERY = 8;
 
 /**
  * The dedicated ATAR view: the ATAR alone, drawn as outlines so hits are the
@@ -299,7 +300,7 @@ export class AtarViewController {
       const layerCenter = new Vector3(center.x, center.y, (range.min + range.max) / 2);
       overlay.add(boxOutline(new Vector3(size.x, size.y, depth), layerCenter, 0x64748b, 0.55));
       if (i % LAYER_LABEL_EVERY === 0 || i === this.host.layerNodes().length - 1) {
-        const label = textSprite(`${i}`, size.y * 0.06);
+        const label = textSprite(`${i}`, size.y * 0.04);
         label.position.set(box.max.x + size.x * 0.06, box.max.y, layerCenter.z);
         overlay.add(label);
       }
@@ -574,6 +575,9 @@ export class AtarViewController {
       summary: null,
     };
     this.vectors.push(vector);
+    // The selection has become the vector; clear it so its halos don't bury the view.
+    this.selectedHits.clear();
+    this.paintSelection();
     this.recompute();
     return vector.id;
   }

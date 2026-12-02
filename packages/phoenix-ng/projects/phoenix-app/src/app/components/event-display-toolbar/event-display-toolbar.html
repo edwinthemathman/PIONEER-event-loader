@@ -52,6 +52,11 @@
 
   <!-- Side panel: how to look at it, one tab per task -->
   <aside class="sidepanel">
+    @if (atarViewActive) {
+      <div class="tab-body atar-view-body">
+        <ng-content select="[atar-view-panel]"></ng-content>
+      </div>
+    } @else {
     <nav class="tabs" role="tablist" aria-label="Controls">
       @for (tab of tabs; track tab.id) {
         <button
@@ -192,6 +197,9 @@
           <section class="panel-section">
             <h4>ATAR</h4>
             @if (eventKeys.length > 0) {
+              <button type="button" class="open-atar-view" (click)="atarViewOpened.emit()" title="A dedicated view of the ATAR with hit selection and direction vectors (key: A)">Open ATAR view</button>
+            }
+            @if (eventKeys.length > 0) {
               <label class="atar-mode-toggle">
                 Hit display
                 <select [value]="atarRenderMode" (change)="onAtarRenderModeChange($event)">
@@ -262,6 +270,7 @@
         }
       }
     </div>
+    }
   </aside>
 
   <!-- Timeline: when things happen -->

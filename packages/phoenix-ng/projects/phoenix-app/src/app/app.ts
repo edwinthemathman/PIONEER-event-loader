@@ -26,6 +26,8 @@ import {
 } from './components/event-display-toolbar/event-display-toolbar';
 import { DataInspectorPanel } from './components/data-inspector-panel/data-inspector-panel';
 import { AtarProjectionPanel } from './components/atar-projection-panel/atar-projection-panel';
+import { AtarViewPanel } from './components/atar-view-panel/atar-view-panel';
+import { CaloMapPanel } from './components/calo-map-panel/calo-map-panel';
 import { EventDisplayService } from './services/event-display.service';
 
 /**
@@ -176,7 +178,7 @@ function computeSpeciesCounts(
 
 @Component({
   selector: 'app-root',
-  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel, DecimalPipe],
+  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel, AtarViewPanel, CaloMapPanel, DecimalPipe],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
@@ -242,6 +244,9 @@ export class App implements AfterViewInit, OnDestroy {
     max: { x: number; y: number; z: number };
   } | null>(null);
   protected readonly atarProjectionOpen = signal(false);
+  /** The dedicated ATAR view (see EventDisplay.enterAtarView()) and its pull-up calorimeter map. */
+  protected readonly atarViewActive = signal(false);
+  protected readonly caloMapOpen = signal(false);
   /** Toolbar, hints, and side panels. The toggle itself stays so the overlay can come back. */
   protected readonly uiVisible = signal(true);
   protected readonly sortedEventTimes = computed(() => [...this.eventTimeSeries()].map((hit) => hit.time).sort((a, b) => a - b));
@@ -275,7 +280,8 @@ export class App implements AfterViewInit, OnDestroy {
     // Shift+click follows a particle; a plain click is the freecam's
     // look-around toggle, so it's left alone.
     this.eventDisplayService.onSelect(({ object, instanceId, shiftKey }) => {
-      if (!shiftKey) {
+      // While the ATAR view is selecting hits, Shift+click adds to the selection instead.
+      if (!shiftKey || (this.atarViewActive() && this.eventDisplayService.getAtarView().selectMode)) {
         return;
       }
       const trackID = object ? resolveHoverInfo(object, instanceId)?.trackID : undefined;
@@ -315,15 +321,61 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target as HTMLElement | null;
+    const typing = !!target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
+    if ((event.key === 'a' || event.key === 'A') && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (this.atarViewActive()) {
+        this.onAtarViewClosed();
+      } else {
+        this.onAtarViewOpened();
+      }
+      return;
+    }
     if (event.key !== 'Escape') {
+      return;
+    }
+    const atarView = this.eventDisplayService.getAtarView();
+    if (this.pickMode()) {
+      this.onPickModeToggled(false);
+    } else if (this.atarViewActive() && atarView.selectMode) {
+      atarView.setSelectMode(false);
+    } else if (this.followedParticle()) {
+      this.followTrack(null);
+    } else if (this.atarViewActive()) {
+      this.onAtarViewClosed();
+    }
+  };
+
+  /** Opens the dedicated ATAR view. */
+  onAtarViewOpened(): void {
+    if (this.atarViewActive() || this.eventKeys().length === 0) {
       return;
     }
     if (this.pickMode()) {
       this.onPickModeToggled(false);
-    } else if (this.followedParticle()) {
-      this.followTrack(null);
     }
-  };
+    this.focusedPart.set('Atar');
+    this.eventDisplayService.enterAtarView(DETECTOR_GEOMETRY_GROUP_NAMES);
+    const layer = this.atarHighlightedLayer();
+    if (layer !== null) {
+      this.eventDisplayService.setAtarHighlightedLayer(layer);
+    }
+    this.atarViewActive.set(true);
+  }
+
+  /** Leaves the ATAR view for the whole detector. Vectors and their calo matches stay until the event changes. */
+  onAtarViewClosed(): void {
+    if (!this.atarViewActive()) {
+      return;
+    }
+    this.eventDisplayService.exitAtarView(DETECTOR_GEOMETRY_GROUP_NAMES);
+    this.atarViewActive.set(false);
+    this.caloMapOpen.set(false);
+    this.focusedPart.set(null);
+    this.resetAtarLayerView();
+    const speed = Math.round(this.eventDisplayService.getCameraMoveSpeed());
+    this.cameraMoveSpeed.set(speed);
+  }
 
   onPickModeToggled(on: boolean): void {
     this.eventDisplayService.setPickMode(on);
@@ -351,6 +403,7 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   onResetCamera(): void {
+    this.onAtarViewClosed();
     this.focusedPart.set(null);
     this.eventDisplayService.resetCamera();
     this.eventDisplayService.clearPartFocus(DETECTOR_GEOMETRY_GROUP_NAMES);

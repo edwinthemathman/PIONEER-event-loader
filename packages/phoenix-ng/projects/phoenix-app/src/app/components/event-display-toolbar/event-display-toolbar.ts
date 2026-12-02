@@ -146,6 +146,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Input() caloSummary: CaloSummary | null = null;
   /** Ids of the detector parts the user has hidden (see `parts`). */
   @Input() hiddenParts: string[] = [];
+  /** While the ATAR view is open, the side panel shows its own panel (projected as [atar-view-panel]) instead of the tabs. */
+  @Input() atarViewActive = false;
+  @Output() atarViewOpened = new EventEmitter<void>();
   /** Detector parts that can be shown or hidden; `id` is the geometry group name ('Atar' covers the detailed and far-away models). */
   protected readonly parts = [
     { id: 'Atar', label: 'ATAR' },

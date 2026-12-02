@@ -1,0 +1,20 @@
+<div class="calo-map">
+  <div class="header">
+    <strong>Calorimeter map</strong>
+    <span class="muted">seen from the ATAR · {{ totalEdep() | number: '1.0-1' }} MeV this event</span>
+    <button type="button" (click)="closed.emit()" aria-label="Close calo map">✕</button>
+  </div>
+  <canvas #canvas (mousemove)="onMove($event)" (mouseleave)="onLeave()"></canvas>
+  <div class="footer">
+    @if (hovered(); as cell) {
+      Crystal {{ cell.volumeId }} · θ {{ cell.theta | number: '1.0-0' }}° φ {{ cell.phi | number: '1.0-0' }}° ·
+      @if (cell.edep > 0) {
+        {{ cell.edep | number: '1.0-2' }} MeV at {{ cell.time | number: '1.0-1' }} ns
+      } @else {
+        no energy
+      }
+    } @else {
+      <span class="muted">Dots are crystals (colour = energy). A cross is a selected vector; ringed crystals are inside its cone.</span>
+    }
+  </div>
+</div>

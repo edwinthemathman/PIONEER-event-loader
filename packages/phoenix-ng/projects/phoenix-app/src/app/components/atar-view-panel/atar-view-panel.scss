@@ -1,0 +1,157 @@
+:host {
+  display: block;
+  color: #fff;
+  font-family: sans-serif;
+  font-size: 13px;
+}
+
+.atar-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 12px 12px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  strong {
+    font-size: 15px;
+  }
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+h4 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+button {
+  cursor: pointer;
+  padding: 3px 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 4px;
+  font-size: 12px;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  &.on {
+    background: #ffe066;
+    color: #222;
+    border-color: #ffe066;
+  }
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+
+  input[type='range'] {
+    flex: 1;
+  }
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.hint,
+.muted {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.particles li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+
+  &.selected {
+    outline: 1px solid #facc15;
+  }
+
+  .name {
+    align-self: flex-start;
+    border: none;
+    background: none;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .actions {
+    display: flex;
+    gap: 4px;
+  }
+}
+
+.vectors li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-left: 4px solid;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.vector-tools {
+  display: flex;
+  gap: 4px;
+
+  select {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.summary {
+  font-size: 12px;
+
+  &.warn {
+    color: #fca5a5;
+  }
+}

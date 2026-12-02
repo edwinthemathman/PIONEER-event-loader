@@ -2,6 +2,8 @@ import { Injectable } from '@angular/core';
 import {
   EventDisplay,
   RntupleEventLoader,
+  AtarViewController,
+  AtarViewPreset,
   isRNTupleFile,
   HoverCallback,
   PickAnchorCallback,
@@ -214,6 +216,28 @@ export class EventDisplayService {
 
   setAtarVisible(visible: boolean): void {
     this.getEventDisplay().setAtarVisible(visible);
+  }
+
+  /** The ATAR view's hit, vector and display tools (see AtarViewController). */
+  getAtarView(): AtarViewController {
+    return this.getEventDisplay().atarView;
+  }
+
+  enterAtarView(allGeometryGroupNames: string[]): void {
+    this.getEventDisplay().enterAtarView(allGeometryGroupNames);
+  }
+
+  exitAtarView(allGeometryGroupNames: string[]): void {
+    this.getEventDisplay().exitAtarView(allGeometryGroupNames);
+  }
+
+  setAtarViewPreset(preset: AtarViewPreset): void {
+    this.getEventDisplay().setAtarViewPreset(preset);
+  }
+
+  /** Every calorimeter crystal as seen from the ATAR (θ/φ in degrees) with this event's energy - the calo map's cells. */
+  getCaloMap(): ReturnType<EventDisplay['getCaloMap']> {
+    return this.getEventDisplay().getCaloMap();
   }
 
   focusOnPart(part: string, allGeometryGroupNames: string[]): void {

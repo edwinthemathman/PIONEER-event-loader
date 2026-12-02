@@ -1,0 +1,138 @@
+@if (state(); as s) {
+  <div class="atar-view">
+    <div class="header">
+      <strong>ATAR view</strong>
+      <button type="button" (click)="closed.emit()">← Back to detector</button>
+    </div>
+
+    <section>
+      <h4>Display</h4>
+      <div class="button-row" role="group" aria-label="Camera">
+        @for (preset of presets; track preset.id) {
+          <button type="button" (click)="onPreset(preset.id)">{{ preset.label }}</button>
+        }
+      </div>
+      <label class="row">
+        Hits
+        <select [value]="atarRenderMode" (change)="onRenderMode($event)">
+          <option value="raw">Raw hits (every step)</option>
+          <option value="track">Inferred tracks</option>
+          <option value="strips">Real strips</option>
+        </select>
+      </label>
+      <label class="row">
+        Colour by
+        <select [value]="s.colorBy" (change)="onColorBy($event)">
+          <option value="species">Particle</option>
+          <option value="energy">Energy deposit</option>
+          <option value="time">Time</option>
+        </select>
+      </label>
+      <label class="row">
+        Hit size {{ s.hitScale }}×
+        <input type="range" min="1" max="8" step="0.5" [value]="s.hitScale" (input)="onHitScale($event)" />
+      </label>
+      <label class="check"><input type="checkbox" [checked]="s.hitsOnTop" (change)="onHitsOnTop($event)" /> Hits on top of layers</label>
+      <label class="check"><input type="checkbox" [checked]="s.labels" (change)="onLabels($event)" /> Layer numbers and scale</label>
+    </section>
+
+    @if (layerCount > 0) {
+      <section>
+        <h4>Layers</h4>
+        <label class="row">
+          Layer {{ highlightedLayer === null ? 'all' : highlightedLayer }}
+          <input type="range" min="0" [max]="layerCount - 1" step="1" [value]="highlightedLayer ?? 0" (input)="onLayer($event)" />
+        </label>
+        <button type="button" (click)="layerChanged.emit(null)" [disabled]="highlightedLayer === null">All layers</button>
+      </section>
+    }
+
+    <section>
+      <h4>Particles in the ATAR</h4>
+      @if (s.particles.length === 0) {
+        <p class="hint">No ATAR hits in this event.</p>
+      }
+      <ul class="particles">
+        @for (p of s.particles; track p.trackID) {
+          <li [class.selected]="s.selectedTrackIDs.includes(p.trackID)">
+            <button type="button" class="name" (click)="onSelectParticle(p.trackID, $event)" title="Select its hits (Shift adds)">
+              {{ p.label }} <span class="muted">#{{ p.trackID }}</span>
+            </button>
+            <span class="muted">{{ p.hits }} hits · {{ p.edep | number: '1.0-2' }} MeV · {{ p.firstTime | number: '1.0-1' }} ns</span>
+            <span class="actions">
+              <button type="button" (click)="follow.emit(followedTrackID === p.trackID ? null : p.trackID)" [class.on]="followedTrackID === p.trackID">
+                {{ followedTrackID === p.trackID ? 'Unfollow' : 'Follow' }}
+              </button>
+              <button type="button" (click)="onVectorFromParticle(p.trackID)">Make vector</button>
+            </span>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h4>Vectors</h4>
+      <div class="button-row">
+        <button type="button" [class.on]="s.selectMode" (click)="onSelectMode()">{{ s.selectMode ? 'Selecting hits…' : 'Select hits' }}</button>
+        <button type="button" (click)="onMakeVector()" [disabled]="s.selectedHits === 0">Make vector ({{ s.selectedHits }})</button>
+        <button type="button" (click)="onClearSelection()" [disabled]="s.selectedHits === 0">Clear</button>
+      </div>
+      @if (s.selectMode) {
+        <p class="hint">
+          Click hits in the view (Shift+click adds or removes).
+          @if (atarRenderMode !== 'raw') { In this hit mode a click selects the whole particle. }
+          Esc stops.
+        </p>
+      }
+      <label class="row">
+        Cone ±{{ s.coneAngleDeg }}°
+        <input type="range" min="2" max="30" step="1" [value]="s.coneAngleDeg" (input)="onConeAngle($event)" />
+      </label>
+      @if (s.vectors.length === 0) {
+        <p class="hint">Select hits or a particle and press Make vector. Truth momentum arrows appear here too when the event has them.</p>
+      }
+      <ul class="vectors">
+        @for (v of s.vectors; track v.id) {
+          <li [style.border-left-color]="v.color">
+            <label class="check">
+              <input type="checkbox" [checked]="v.selected" (change)="onVectorSelected(v.id, $event)" />
+              <span>{{ v.label }}</span>
+            </label>
+            @if (v.kind === 'hits') {
+              <div class="vector-tools">
+                <select (change)="onVectorOrigin(v.id, $event)" title="Where the vector starts">
+                  @for (o of v.originOptions; track o.key) {
+                    <option [value]="o.key" [selected]="o.key === v.originKey">from {{ o.label }}</option>
+                  }
+                </select>
+                <button type="button" (click)="onRemoveVector(v.id)" aria-label="Remove vector">✕</button>
+              </div>
+            }
+            <div class="muted">θ {{ v.theta | number: '1.0-0' }}° · φ {{ v.phi | number: '1.0-0' }}°</div>
+            @if (v.summary; as sum) {
+              <div class="summary" [class.warn]="sum.beforeHits">
+                {{ sum.crystals }} crystal{{ sum.crystals === 1 ? '' : 's' }} in cone ·
+                {{ sum.edep | number: '1.0-1' }} MeV ({{ sum.fraction * 100 | number: '1.0-0' }}% of calo)
+                @if (sum.deltaT !== null) {
+                  · first {{ sum.deltaT >= 0 ? '+' : '' }}{{ sum.deltaT | number: '1.0-1' }} ns
+                }
+                @if (sum.beforeHits) {
+                  <div>Fired before these hits: not caused by them.</div>
+                }
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section>
+      <h4>Tools</h4>
+      <div class="button-row">
+        <button type="button" [class.on]="caloMapOpen" (click)="caloMapToggled.emit()">{{ caloMapOpen ? 'Hide calo map' : 'Calo map' }}</button>
+        <button type="button" [class.on]="plotsOpen" (click)="plotsToggled.emit()">{{ plotsOpen ? 'Hide ATAR plots' : 'ATAR plots' }}</button>
+      </div>
+      <ng-content></ng-content>
+    </section>
+  </div>
+}

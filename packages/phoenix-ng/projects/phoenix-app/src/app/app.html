@@ -3,7 +3,11 @@
   {{ uiVisible() ? 'Hide UI' : 'Show UI' }}
 </button>
 @if (uiVisible()) {
-<div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release · Shift+click a hit to follow its particle</div>
+@if (atarViewActive()) {
+  <div class="camera-hint">ATAR view · drag to orbit · scroll to zoom · right-drag to pan · A or Esc to go back</div>
+} @else {
+  <div class="camera-hint">Click viewport to look around · WASD to fly · Space/Shift up-down · click again (or Esc) to release · Shift+click a hit to follow its particle · A opens the ATAR view</div>
+}
 
 @if (pickLabel(); as point) {
   @if (pickResult(); as pick) {
@@ -58,6 +62,8 @@
   [slowMotion]="slowMotion()"
   [focusedPart]="focusedPart()"
   [hiddenParts]="hiddenParts()"
+  [atarViewActive]="atarViewActive()"
+  (atarViewOpened)="onAtarViewOpened()"
   (partToggled)="onPartToggled($event)"
   [caloSummary]="caloSummary()"
   [bloomEnabled]="bloomEnabled()"
@@ -103,7 +109,35 @@
     ></lib-data-inspector-panel>
   }
 
-  @if (atarProjectionOpen()) {
+  @if (atarViewActive()) {
+    <lib-atar-view-panel
+      atar-view-panel
+      [atarRenderMode]="atarRenderMode()"
+      [highlightedLayer]="atarHighlightedLayer()"
+      [layerCount]="atarLayerCount()"
+      [plotsOpen]="atarProjectionOpen()"
+      [caloMapOpen]="caloMapOpen()"
+      [followedTrackID]="followedParticle()?.trackID ?? null"
+      (renderModeChanged)="onAtarRenderModeChanged($event)"
+      (layerChanged)="onAtarHighlightedLayerChanged($event)"
+      (plotsToggled)="onAtarProjectionToggled()"
+      (caloMapToggled)="caloMapOpen.set(!caloMapOpen())"
+      (follow)="followTrack($event)"
+      (closed)="onAtarViewClosed()"
+    >
+      @if (atarProjectionOpen()) {
+        <lib-atar-projection-panel
+          [eventKey]="eventKeys()[currentEventIndex()]"
+          [eventData]="inspectedEventData()"
+          [atarBox]="atarBoxInfo()"
+          [loading]="inspectorLoading()"
+          [stripMode]="atarRenderMode() === 'strips'"
+        ></lib-atar-projection-panel>
+      }
+    </lib-atar-view-panel>
+  }
+
+  @if (atarProjectionOpen() && !atarViewActive()) {
     <lib-atar-projection-panel
       atar-panel
       [eventKey]="eventKeys()[currentEventIndex()]"
@@ -114,4 +148,8 @@
     ></lib-atar-projection-panel>
   }
 </lib-event-display-toolbar>
+
+@if (atarViewActive() && caloMapOpen()) {
+  <lib-calo-map-panel [eventKey]="eventKeys()[currentEventIndex()]" (closed)="caloMapOpen.set(false)"></lib-calo-map-panel>
+}
 }
