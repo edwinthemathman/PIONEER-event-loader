@@ -8,8 +8,26 @@ conversion step.
 
 ## Quick start
 
-You need [Docker](https://docs.docker.com/get-docker/) and
-[Git LFS](https://git-lfs.com) (the bundled simulation files are stored in LFS).
+There are three ways to run it. All of them read your files on your own
+machine; nothing is uploaded.
+
+**1. Web page (nothing to install).** Open the published page
+(`https://edwinthemathman.github.io/PIONEER-event-loader/`), then press
+**Folder…** or drag your run folder onto the window.
+
+**2. Prebuilt Docker image on a run folder.** From this repository:
+
+```bash
+./pioneer-display path/to/my-run          # http://localhost:8080
+./pioneer-display path/to/my-run --port 9000
+```
+
+That is `docker run --rm -p 8080:80 -v "$PWD/my-run":/data:ro
+ghcr.io/edwinthemathman/pioneer-event-display`, which also works without
+this checkout.
+
+**3. Build it yourself.** You need [Docker](https://docs.docker.com/get-docker/)
+and [Git LFS](https://git-lfs.com) (the bundled demo runs are stored in LFS):
 
 ```bash
 git clone https://github.com/edwinthemathman/PIONEER-event-loader.git
@@ -18,30 +36,51 @@ git lfs pull            # fetches the ~95 MB of bundled simulation files
 docker compose up       # first build takes a few minutes
 ```
 
-Open **http://localhost:8080**. Michel event 1 is on screen straight away.
-
-If the build stops with "these simulation files are Git LFS pointers", run
-`git lfs install && git lfs pull` and build again (`docker compose up --build`).
+Then open **http://localhost:8080**. `./pioneer-display --build my-run` builds
+the image from this checkout and serves a folder in one step. If the build stops
+with "these simulation files are Git LFS pointers", run
+`git lfs install && git lfs pull` and build again.
 
 ### Look at your own run
 
-Put your `*_sim.root` files (and the matching `*_rec.root` next to them) in a
-folder, uncomment the `volumes:` lines in `docker-compose.yml`, and point them
-at that folder:
+Make the run with the PIONEER container as usual. The display reads its outputs
+directly:
 
-```yaml
-    volumes:
-      - ./my-run:/data:ro
+```bash
+geometry-build baseline_geometry.json   # writes baseline_geometry.gdml / _raw.gdml / .root
+G4Pioneer test.mac                      # writes test_sim.root
+gaudirun.py test.py                     # writes test_rec.root (optional)
 ```
 
-Then `docker compose up`. Your files appear in the **Simulation** dropdown as
-"*name* (your data)". You can also use **Open file** in the top bar to load a
-`*_sim.root` straight from disk without Docker.
+Then open the folder: run `./pioneer-display .` in it, or use **Folder…** or
+**Open…** in the top bar, or drop the files onto the window. The display sorts
+out what each file is:
 
-The display expects what `G4Pioneer` writes (an `RNTuple` named `sim`) and the
-detector geometry that `geometry-build` writes. It ships with the one geometry
-that matches the bundled simulations. Runs made with a different geometry can
-misplace calorimeter crystals.
+| File | What the display does with it |
+|---|---|
+| `*_sim.root` (RNTuple `sim`, from G4Pioneer) | A run in the **Run** list |
+| `*_rec.root` (RNTuple `rec`, from gaudirun.py) | Paired with the `*_sim.root` of the same name and drawn as reconstruction |
+| `*.gdml` (from geometry-build, or any Geant4 GDML) | Detector geometry, read in the browser |
+| `*.root` with a `TGeoManager` (from geometry-build) | Detector geometry |
+| `*.tg` (Geant4 text geometry, from `geometry/translate`) | Detector geometry |
+| `*.obj`, `*.stl`, `*.ply`, `*.gltf`, `*.glb` | Extra parts drawn next to the detector, with a show/hide box |
+| geometry-build `*.json` config | Skipped, with a note to run `geometry-build` on it first |
+| `*_hst*.root`, old TTree output | Skipped, with a note saying why |
+
+**Which geometry goes with which run.** Every `*_sim.root` records the geometry
+it was simulated with (`GeoHeader`). The display picks the geometry with the
+same geometry SHA1 (the `Geometry SHA1` trailer `geometry-build` writes into the
+GDML), then one with the same file name as the run recorded, then the bundled
+default. A ✓ next to the **Geometry** dropdown means the match is proven;
+⚠ means it is not, and hovering it shows which geometry the run wants. Pick a
+geometry by hand in the dropdown, or choose *Auto* to go back to matching.
+
+GDML is read in the browser with the conventions of Geant4's own reader. Solids:
+box, tube, cone, sphere, orb, polycone, polyhedra, xtru, trd, trap, para, arb8,
+eltube, torus, tessellated, scaled, and union / subtraction / intersection.
+Anything else is drawn as a tiny placeholder and listed as a warning. Colours
+follow ROOT's defaults by material, as for a `.root` geometry. Replicas,
+parameterised volumes and reflections are not drawn.
 
 ## Using it
 
@@ -54,8 +93,11 @@ timeline**. Every control, briefly:
 
 ### Top bar
 
-- **Simulation** – choose one of the bundled simulations (or one from your mounted `/data`).
-- **Open file** – load your own `*_sim.root` from disk.
+- **Run** – choose a bundled demo run, one from a mounted folder, or one you opened.
+- **Geometry** – *Auto* shows the geometry each run was made with; or pick one by hand. ✓ / ⚠ says whether the match is proven (hover for details).
+- **Open…** / **Folder…** – open files or a whole run folder from disk (dragging them onto the window works too). See the table above for what each file becomes.
+- **Add part…** – mesh files found in a mounted folder, to draw next to the detector.
+- **n skipped** – files that were opened but can't be drawn, and why.
 - **Event ◀ n ▶** – step through the events in the file; the dropdown jumps straight to an event.
 - **Decay chain** – the event's chain (for example π⁺ → μ⁺ → e⁺ with the decay times), followed by the event's PIONEER event-type flags (for example *Pidar*, *Mutar*, *Bhabha*): which decay and physics processes happened, read from the file's `PIEventType` bits.
 

@@ -1,0 +1,49 @@
+# Deploys the same app as a static web page on GitHub Pages: no install, no
+# Docker. Visitors open or drop their own run folder; files are read in the
+# browser and never uploaded. Enable Pages with "Source: GitHub Actions" in
+# the repository settings.
+name: Web page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true # the bundled demo simulations
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build for https://<owner>.github.io/<repo>/
+        working-directory: packages/phoenix-ng
+        run: npx ng build --base-href "/${{ github.event.repository.name }}/"
+      - name: Serve the app for unknown paths too
+        run: cp packages/phoenix-ng/dist/phoenix-app/browser/index.html packages/phoenix-ng/dist/phoenix-app/browser/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/phoenix-ng/dist/phoenix-app/browser
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

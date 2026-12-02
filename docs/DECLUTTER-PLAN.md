@@ -20,7 +20,8 @@ Gate: no spec changes except import paths.
 `@Output`s that `app.ts` relays. Replace it with `top-bar`, `view-tab`,
 `overlays-tab`, `atar-tab`, `inspect-tab` and `timeline` components that inject
 `ViewerStateService` and `EventDisplayService` directly. Deletes the relay and
-roughly half of `app.html`.
+roughly half of `app.html`. Started: the file controls moved out into
+`file-bar` + `FileSessionService`.
 
 ## 3. Remove dead and duplicated code
 
@@ -42,8 +43,8 @@ roughly half of `app.html`.
   script so the build tree can always be regenerated.
 - `pioneer-framework/` (351 MB, ignored) and `main/` (54 MB) are reference
   checkouts: leave unless you want them out of the working tree.
-- Add `npm run lint` + a GitHub Actions workflow (test, build, `docker build`)
-  so the launch path cannot silently break.
+- Done: `.github/workflows/test.yml` (test + build), `docker.yml` (multi-arch
+  image) and `pages.yml`. Still to do: `npm run lint`.
 
 ## 5. Test the gaps
 

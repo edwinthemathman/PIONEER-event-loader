@@ -283,3 +283,29 @@ place. Newest entries go at the bottom.
   (step midpoints) on the event group.
 - Clicks that end a drag no longer count as clicks (orbiting would otherwise
   select).
+
+### 2026-12-02: Load any PIONEER run and geometry
+
+- **Geometry formats** (`loaders/geometry/`): GDML (`gdml-parser.ts`, with its
+  own small XML reader and expression evaluator) and Geant4 text geometry
+  (`g4-text-geometry.ts`) are turned into TGeo objects (`tgeo.ts`) and built by
+  jsroot through `ImportManager.buildFromGeo()`, the same path as a `.root`
+  geometry, so the PIONEER conventions apply unchanged. The baseline GDML gives
+  the same 983 meshes as `default-lyso.root`, with crystal corners within
+  18 µm. OBJ/STL/PLY/glTF load as extra parts (`mesh-formats.ts`).
+- **Pairing** (`detect.ts`): files are classified by content; a sim's
+  `GeoHeader.fGeometrySHA1` is matched to the GDML `Geometry SHA1` trailer, then
+  to the recorded GDML file name, then to the bundled default.
+  `EventDisplay.loadGeometryFile()` loads any format.
+- **App:** `file-bar` + `FileSessionService` replace the toolbar's Simulation
+  dropdown and Open file button: Run and Geometry dropdowns, Open…/Folder…,
+  drag-and-drop, and notes for skipped files. The side panel now sits under the
+  top bar's measured height.
+- **Distribution:** `docker/10-user-data.sh` lists a mounted folder's sims (with
+  their `_rec.root`) and geometry; `./pioneer-display [folder]` runs the image on
+  a folder; workflows build a multi-arch image for ghcr.io and a GitHub Pages
+  build of the same app.
+- Not possible: drawing geometry from a sim's own `GeoHeader`. Its volume tables
+  are `unordered_map`s that jsroot cannot stream, so a run with no matching
+  geometry falls back to the bundled default, with a ⚠.
+
