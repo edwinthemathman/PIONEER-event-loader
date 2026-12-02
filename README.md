@@ -78,6 +78,20 @@ timeline**. Every control, briefly:
 - **Hit display** – *Raw hits* (every Geant4 step), *Inferred tracks* (a path per particle) or *Real strips* (the 48 planes × 100 strips that actually fired).
 - **Layer** – highlight one of the 24 sandwich layers and dim the rest, hits included; **All layers** clears it.
 - **ATAR plots** – 2D projections of the ATAR hits.
+- **Open ATAR view** (or press `A`) – see the ATAR view below.
+
+### ATAR view
+
+A dedicated workspace for the ATAR, to check whether activity in the ATAR
+reached the calorimeter. The ATAR is shown alone, as outlines, so the hits are
+the brightest thing on screen. Drag to orbit, scroll to zoom, right-drag to
+pan. `A` or `Esc` (or **Back to detector**) returns to the full detector.
+
+- **Display** – camera presets (*3D*, *Beam* down the beam axis, *Side*, *Top*); the hit display mode; **Colour by** particle, energy deposit or time; **Hit size**; **Hits on top of layers** (never hidden behind a layer); layer numbers and a 5 mm scale bar.
+- **Layers** – the layer slider, as in the ATAR tab.
+- **Particles in the ATAR** – every particle that left ATAR hits, with its hit count, energy deposit and first time. Click a name to select its hits (`Shift` adds); **Follow** dims everything else; **Make vector** builds a vector from its hits.
+- **Vectors** – **Select hits**, then click hits in the view (`Shift`+click adds or removes; in the track and strip modes a click selects the whole particle), then **Make vector**. A vector starts at the **stop point**, the decay vertex in the ATAR just before the hits (the μ⁺ stop for positron hits), and points at the hits' energy-weighted centre; the dropdown moves its start to another vertex. Truth momentum arrows are listed as vectors too. Tick a vector to select it; the crystals inside its cone (**Cone ±°**) are outlined in its colour, and its line shows *crystals in cone · energy (share of the event's calo energy) · first time relative to the hits*. A crystal that fired before the hits is flagged, since the hits can't have caused it. Vectors and their outlines stay when you leave the view, until the event changes.
+- **Tools** – **Calo map** pulls up the calorimeter unrolled (φ across, θ down, as seen from the ATAR): every crystal coloured by energy, each selected vector as a cross with its cone's crystals ringed; hover a crystal for its ID, energy and time. **ATAR plots** shows the 2D projections inside the panel.
 
 ### Inspect tab
 

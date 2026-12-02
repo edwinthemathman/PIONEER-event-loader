@@ -264,3 +264,22 @@ place. Newest entries go at the bottom.
   black mass on the hottest crystal) and calorimeter shower markers are dimmed
   below the bloom threshold (they glowed white-hot).
 
+
+### 2026-12-01: ATAR view
+
+- **ATAR view** (`views/atar-view-controller.ts`, app `atar-view-panel` and
+  `calo-map-panel`): the magnified ATAR alone, with the solid container and
+  layers replaced by outlines, layer numbers and a scale bar, an orbit camera
+  with presets (`ControlsManager.setOrbitTarget` / `viewFrom`), bloom off, and
+  hits restyled (size, colour by particle/energy/time, drawn on top). All of it
+  is restored on exit.
+- **Vectors and calo matching** (`helpers/direction-match.ts`): hit-built
+  vectors from the stop point (latest ATAR decay vertex at or before the hits)
+  to the hits' energy-weighted centre, plus the truth momentum arrows. Selected
+  vectors outline the crystals inside their cone (`SceneManager.setConeMatches`)
+  and report in-cone energy, its share of the calo total and the first time
+  relative to the hits.
+- **Data:** `buildEventData` keeps a render-mode-independent `atarHits` table
+  (step midpoints) on the event group.
+- Clicks that end a drag no longer count as clicks (orbiting would otherwise
+  select).
