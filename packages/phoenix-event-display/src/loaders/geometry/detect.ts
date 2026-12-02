@@ -165,12 +165,13 @@ export interface GeometryChoice {
  */
 export function pickGeometry(sim: SimGeometryInfo | null, candidates: GeometryCandidate[]): GeometryChoice {
   if (candidates.length === 0) return { candidate: null, reason: 'none', uncertain: true };
+  // The user's own files first: they are what was just opened, and a bundled file of the same name is less likely to be the right build.
+  const ordered = [...candidates].sort((a, b) => Number(!!a.isDefault) - Number(!!b.isDefault));
   const sha = sim?.geometrySha1;
-  const bySha = sha ? candidates.find((c) => c.sha1 && c.sha1.toLowerCase() === sha) : undefined;
+  const bySha = sha ? ordered.find((c) => c.sha1 && c.sha1.toLowerCase() === sha) : undefined;
   if (bySha) return { candidate: bySha, reason: 'sha1', uncertain: false };
   const recorded = sim?.gdmlPath ? runStem(sim.gdmlPath) : null;
-  // User-opened files first: a bundled file of the same name is less likely to be the right build.
-  const byName = recorded ? [...candidates].sort((a, b) => Number(!!a.isDefault) - Number(!!b.isDefault)).find((c) => c.fileName && runStem(c.fileName) === recorded) : undefined;
+  const byName = recorded ? ordered.find((c) => c.fileName && runStem(c.fileName) === recorded) : undefined;
   if (byName) return { candidate: byName, reason: 'file-name', uncertain: !!sha && !!byName.sha1 };
   if (candidates.length === 1) return { candidate: candidates[0], reason: 'only', uncertain: !!sha };
   const fallback = candidates.find((c) => c.isDefault) ?? candidates[0];

@@ -13,18 +13,6 @@ import {
 import { DecimalPipe } from '@angular/common';
 import { AtarRenderMode, HEAT_STOPS, PickResult } from 'phoenix-event-display';
 
-/** The ROOT geometry file the app loads (see assets/config/root-geometries.json). */
-export interface GeometryFileOption {
-  label: string;
-  path: string;
-}
-
-/** One selectable entry in the ROOT simulation file dropdown. */
-export interface SimulationFileOption {
-  label: string;
-  path: string;
-}
-
 /** One row in the particle-species legend under the time scrubber. */
 export interface SpeciesCount {
   pdgid: number;
@@ -113,8 +101,6 @@ const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.map(([t, hex]) => 
   styleUrl: './event-display-toolbar.scss',
 })
 export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy {
-  /** Known real simulation files (e.g. michel_sim.root/pienu_sim.root) offered as a load shortcut alongside the raw file input. */
-  @Input() simulationFiles: SimulationFileOption[] = [];
   /** All event keys ("run/event") in the currently loaded RNTuple file - empty hides the event selector (e.g. a JSON or old-format ROOT load has only one, synthetic event). */
   @Input() eventKeys: string[] = [];
   @Input() currentEventIndex = 0;
@@ -160,6 +146,11 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     { id: 'Cabling', label: 'Cabling' },
     { id: 'AtarCenterLine', label: 'Beam axis line' },
   ];
+  /** Mesh files the user added next to the detector (group name = id). */
+  @Input() extraParts: Array<{ id: string; label: string }> = [];
+  protected get allParts(): Array<{ id: string; label: string }> {
+    return [...this.parts, ...this.extraParts];
+  }
   @Output() partToggled = new EventEmitter<{ id: string; visible: boolean }>();
   @Input() bloomEnabled = true;
   @Input() followedParticle: FollowedParticle | null = null;
@@ -191,11 +182,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   @Output() cameraMoveSpeedChanged = new EventEmitter<number>();
   @Output() playbackSpeedMultiplierChanged = new EventEmitter<number>();
   @Output() slowMotionToggled = new EventEmitter<boolean>();
-  @Output() fileSelected = new EventEmitter<File>();
   @Output() timeCutoffChanged = new EventEmitter<number>();
   @Output() playToggled = new EventEmitter<void>();
   @Output() activityScaledToggled = new EventEmitter<boolean>();
-  @Output() simulationFileSelected = new EventEmitter<SimulationFileOption>();
   @Output() eventIndexChanged = new EventEmitter<number>();
   @Output() inspectorToggled = new EventEmitter<void>();
   @Output() atarRenderModeChanged = new EventEmitter<AtarRenderMode>();
@@ -225,6 +214,9 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   }
 
   @ViewChild('histogram') histogramCanvas?: ElementRef<HTMLCanvasElement>;
+  @ViewChild('topbar') topbar?: ElementRef<HTMLElement>;
+  /** Keeps the side panel just under the top bar, however many rows the top bar wraps to. */
+  private topbarObserver?: ResizeObserver;
 
   private readonly onResize = (): void => this.drawHistogram();
 
@@ -292,14 +284,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
     this.atarProjectionToggled.emit();
   }
 
-  onSimulationFileChange(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    const file = this.simulationFiles.find((f) => f.path === select.value);
-    if (file) {
-      this.simulationFileSelected.emit(file);
-    }
-  }
-
   onEventIndexChange(event: Event): void {
     const select = event.target as HTMLSelectElement;
     this.eventIndexChanged.emit(Number(select.value));
@@ -315,15 +299,6 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   onInspectorToggled(): void {
     this.inspectorToggled.emit();
-  }
-
-  onFileInputChange(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) {
-      this.fileSelected.emit(file);
-    }
-    input.value = '';
   }
 
   onTimeCutoffInput(event: Event): void {
@@ -342,6 +317,13 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
   ngAfterViewInit(): void {
     window.addEventListener('resize', this.onResize);
     this.drawHistogram();
+    const topbar = this.topbar?.nativeElement;
+    if (topbar && typeof ResizeObserver !== 'undefined') {
+      this.topbarObserver = new ResizeObserver(() => {
+        topbar.parentElement?.style.setProperty('--topbar-bottom', `${topbar.offsetTop + topbar.offsetHeight}px`);
+      });
+      this.topbarObserver.observe(topbar);
+    }
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -358,6 +340,7 @@ export class EventDisplayToolbar implements AfterViewInit, OnChanges, OnDestroy 
 
   ngOnDestroy(): void {
     window.removeEventListener('resize', this.onResize);
+    this.topbarObserver?.disconnect();
   }
 
   /**

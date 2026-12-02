@@ -1,5 +1,5 @@
 import { DecimalPipe } from '@angular/common';
-import { AfterViewInit, Component, OnDestroy, computed, signal } from '@angular/core';
+import { AfterViewInit, Component, HostListener, OnDestroy, computed, inject, signal } from '@angular/core';
 import {
   AtarRenderMode,
   CrystalEnergy,
@@ -14,8 +14,6 @@ import {
 } from 'phoenix-event-display';
 import {
   EventDisplayToolbar,
-  GeometryFileOption,
-  SimulationFileOption,
   SpeciesCount,
   CaloSummary,
   FollowedParticle,
@@ -29,20 +27,9 @@ import { AtarProjectionPanel } from './components/atar-projection-panel/atar-pro
 import { AtarViewPanel } from './components/atar-view-panel/atar-view-panel';
 import { CaloMapPanel } from './components/calo-map-panel/calo-map-panel';
 import { EventDisplayService } from './services/event-display.service';
+import { FileBar } from './components/file-bar/file-bar';
+import { FileSessionService, SimulationEntry, filesFromDrop } from './services/file-session.service';
 
-/**
- * Geometry that matches the bundled RNTuple simulation files. Confirmed by
- * reading each simulation file's embedded PIGeoHeader: michel_sim.root,
- * pienu_sim.root, pidif_sim.root, and mudif_sim.root all carry the same
- * fGDMLSHA1/fGDMLPath ("baseline_geometry.gdml") - one shared geometry for
- * all of them, not a per-file pairing - and this is the one PIONEER
- * Default LYSO geometry file whose crystal/DTAR volume IDs were verified
- * (see crystal-matcher.ts, PIMCUpstream's doc comment) to actually match
- * those files' real calo/upstream hit data. Simulation ROOT files carry no
- * TGeoManager of their own, so the app can't infer this from the file
- * being loaded - it has to know the pairing up front.
- */
-const SIMULATION_GEOMETRY_PATH = 'assets/geometry/pioneer/default-lyso.root';
 
 const PLAYBACK_DURATION_MS = 6000;
 
@@ -178,15 +165,17 @@ function computeSpeciesCounts(
 
 @Component({
   selector: 'app-root',
-  imports: [EventDisplayToolbar, DataInspectorPanel, AtarProjectionPanel, AtarViewPanel, CaloMapPanel, DecimalPipe],
+  imports: [EventDisplayToolbar, FileBar, DataInspectorPanel, AtarProjectionPanel, AtarViewPanel, CaloMapPanel, DecimalPipe],
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
 export class App implements AfterViewInit, OnDestroy {
-  /** The one detector geometry that matches the bundled simulations (see SIMULATION_GEOMETRY_PATH). */
-  private geometryFile: GeometryFileOption | null = null;
-  private geometryLoaded = false;
-  protected readonly simulationFiles = signal<SimulationFileOption[]>([]);
+  /** Runs and geometries on offer, and which geometry goes with which run (see FileSessionService). */
+  protected readonly session = inject(FileSessionService);
+  /** True while files are dragged over the window. */
+  protected readonly dragging = signal(false);
+  /** Shown while a file is being read, and after an error. */
+  protected readonly status = signal<{ text: string; error: boolean } | null>(null);
   protected readonly eventKeys = signal<string[]>([]);
   protected readonly currentEventIndex = signal(0);
   protected readonly inspectorOpen = signal(false);
@@ -298,20 +287,16 @@ export class App implements AfterViewInit, OnDestroy {
     this.eventDisplayService.onPickAnchor((point) => this.pickLabel.set(point));
     window.addEventListener('keydown', this.onKeyDown);
 
-    const rootFiles = await this.eventDisplayService.listRootGeometryFiles();
-    this.geometryFile = rootFiles.find((file) => file.path === SIMULATION_GEOMETRY_PATH) ?? rootFiles[0] ?? null;
-
-    const simulationFiles = await this.eventDisplayService.listRootSimulationFiles();
-    this.simulationFiles.set(simulationFiles);
-
-    if (simulationFiles.length > 0) {
-      // Loads the matching detector geometry (see ensureSimulationGeometryLoaded())
-      // and event 0 of the first simulation together, so something real is on
-      // screen immediately with no user interaction.
-      await this.onSimulationFileSelected(simulationFiles[0]);
+    await this.session.init();
+    // A mounted run folder comes first: that's what someone starting the container wants to see.
+    const simulations = this.session.simulations();
+    const first = simulations.find((s) => s.origin === 'mounted') ?? simulations[0];
+    if (first) {
+      // Loads the geometry the run was made with and its event 0, so something real is on screen immediately.
+      await this.onSimulationChosen(first);
     } else {
-      // No bundled simulations (e.g. LFS files not pulled): still show the detector.
-      await this.ensureGeometryLoaded();
+      // No simulations (e.g. LFS files not pulled): still show the detector.
+      await this.onGeometryChosen(null);
     }
   }
 
@@ -490,36 +475,94 @@ export class App implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Loads the detector geometry once. ImportManager.loadGeometryFromRoot()
-   * decides which groups start visible (Cabling and the ATAR proxy hidden).
+   * Geometry-scoped UI state after the detector geometry was replaced:
+   * the old scene objects (and any dimmed or hidden state) are gone.
+   * ImportManager decides which groups start visible (Cabling hidden).
    */
-  private async ensureGeometryLoaded(): Promise<void> {
-    if (this.geometryLoaded || !this.geometryFile) {
-      return;
-    }
-    await this.eventDisplayService.loadRootGeometry(this.geometryFile);
-    this.geometryLoaded = true;
-    // Replacing the geometry discards the old scene objects (and with them
-    // any dimmed state), so mirror that in the UI signals.
+  private afterGeometryChanged(): void {
     this.focusedPart.set(null);
     this.hiddenParts.set(['Cabling']);
     this.resetAtarLayerView();
-    // ATAR layer count/footprint are geometry-scoped (fixed by ImportManager
-    // once loaded), not per-event.
     this.atarLayerCount.set(this.eventDisplayService.getAtarLayerCount());
     this.atarBoxInfo.set(this.eventDisplayService.getAtarBoxInfo());
   }
 
-  async onFileSelected(file: File): Promise<void> {
-    await this.eventDisplayService.loadRootFile(file);
-    await this.syncAfterEventLoad();
+  /** Loads a run: first the geometry it was made with, then its event 0. */
+  async onSimulationChosen(simulation: SimulationEntry): Promise<void> {
+    await this.withStatus(`Opening ${simulation.label}…`, async () => {
+      this.session.currentSimulationId.set(simulation.id);
+      if (await this.session.prepareGeometry(simulation)) {
+        this.afterGeometryChanged();
+      }
+      await this.eventDisplayService.loadRootFile(simulation.source, simulation.reco);
+      await this.syncAfterEventLoad();
+    });
   }
 
-  /** Loads one of the known simulation files (see assets/config/root-simulations.json) the same way a raw file-input load would. */
-  async onSimulationFileSelected(file: SimulationFileOption): Promise<void> {
-    await this.ensureGeometryLoaded();
-    await this.eventDisplayService.loadRootFile(file.path);
-    await this.syncAfterEventLoad();
+  /** The Geometry dropdown: a specific geometry, or null to match each run automatically. */
+  async onGeometryChosen(id: string | null): Promise<void> {
+    await this.withStatus('Loading geometry…', async () => {
+      if (!(await this.session.chooseGeometry(id))) {
+        return;
+      }
+      this.afterGeometryChanged();
+      // Crystal matching and ATAR layers belong to the geometry: rebuild the shown event on it.
+      if (this.eventKeys().length) {
+        await this.eventDisplayService.loadRntupleEvent(this.currentEventIndex());
+        await this.syncAfterEventLoad();
+      }
+    });
+  }
+
+  /** Files from Open files…, Open folder… or a drop: show the first new run, else the first new geometry. */
+  async onFilesOpened(files: File[]): Promise<void> {
+    await this.withStatus(`Reading ${files.length} file${files.length === 1 ? '' : 's'}…`, async () => {
+      const added = await this.session.addFiles(files);
+      if (added.simulation) {
+        await this.onSimulationChosen(added.simulation);
+      } else if (added.geometry) {
+        await this.onGeometryChosen(added.geometry.id);
+      }
+    });
+  }
+
+  private async withStatus(text: string, work: () => Promise<void>): Promise<void> {
+    this.status.set({ text, error: false });
+    try {
+      await work();
+      this.status.update((s) => (s?.text === text ? null : s));
+    } catch (error) {
+      console.error(error);
+      this.status.set({ text: (error as Error).message || String(error), error: true });
+    }
+  }
+
+  @HostListener('window:dragover', ['$event'])
+  protected onDragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types.includes('Files')) {
+      event.preventDefault();
+      this.dragging.set(true);
+    }
+  }
+
+  @HostListener('window:dragleave', ['$event'])
+  protected onDragLeave(event: DragEvent): void {
+    if (!event.relatedTarget) {
+      this.dragging.set(false);
+    }
+  }
+
+  @HostListener('window:drop', ['$event'])
+  protected async onDrop(event: DragEvent): Promise<void> {
+    if (!event.dataTransfer?.types.includes('Files')) {
+      return;
+    }
+    event.preventDefault();
+    this.dragging.set(false);
+    const files = await filesFromDrop(event.dataTransfer);
+    if (files.length) {
+      await this.onFilesOpened(files);
+    }
   }
 
   /** Switches to a different event within the currently loaded RNTuple file (from the toolbar's event dropdown or prev/next buttons). */

@@ -72,6 +72,9 @@ describe('pairing a simulation with its geometry', () => {
   it('prefers the geometry with the same SHA1', () => {
     expect(pickGeometry({ geometrySha1: 'f'.repeat(40), gdmlSha1: null, gdmlPath: 'other.gdml' }, [bundled, userGdml])).toEqual({ candidate: userGdml, reason: 'sha1', uncertain: false });
     expect(pickGeometry({ geometrySha1: SHA, gdmlSha1: null, gdmlPath: 'baseline_geometry.gdml' }, [bundled, userGdml, userRoot]).candidate).toBe(bundled);
+    // The same build opened by the user wins over the bundled copy.
+    const sameBuild = { ...userGdml, sha1: SHA };
+    expect(pickGeometry({ geometrySha1: SHA, gdmlSha1: null, gdmlPath: null }, [bundled, sameBuild]).candidate).toBe(sameBuild);
   });
 
   it('falls back to the recorded GDML file name, then to the bundled default', () => {

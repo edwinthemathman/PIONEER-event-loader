@@ -43,7 +43,6 @@
 }
 
 <lib-event-display-toolbar
-  [simulationFiles]="simulationFiles()"
   [eventKeys]="eventKeys()"
   [currentEventIndex]="currentEventIndex()"
   [inspectorOpen]="inspectorOpen()"
@@ -62,6 +61,7 @@
   [slowMotion]="slowMotion()"
   [focusedPart]="focusedPart()"
   [hiddenParts]="hiddenParts()"
+  [extraParts]="session.extraParts()"
   [atarViewActive]="atarViewActive()"
   (atarViewOpened)="onAtarViewOpened()"
   (partToggled)="onPartToggled($event)"
@@ -85,8 +85,6 @@
   [atarProjectionOpen]="atarProjectionOpen()"
   (resetCamera)="onResetCamera()"
   (focusPart)="onFocusPart($event)"
-  (fileSelected)="onFileSelected($event)"
-  (simulationFileSelected)="onSimulationFileSelected($event)"
   (eventIndexChanged)="onEventIndexChanged($event)"
   (inspectorToggled)="onInspectorToggled()"
   (timeCutoffChanged)="onTimeCutoffChanged($event)"
@@ -108,6 +106,13 @@
       [focus]="inspectorFocus()"
     ></lib-data-inspector-panel>
   }
+
+  <lib-file-bar
+    file-bar
+    (simulationChosen)="onSimulationChosen($event)"
+    (geometryChosen)="onGeometryChosen($event)"
+    (filesOpened)="onFilesOpened($event)"
+  ></lib-file-bar>
 
   @if (atarViewActive()) {
     <lib-atar-view-panel
@@ -149,7 +154,20 @@
   }
 </lib-event-display-toolbar>
 
+@if (status(); as s) {
+  <div class="load-status" [class.error]="s.error" role="status">
+    {{ s.text }}
+    @if (s.error) {
+      <button type="button" aria-label="Dismiss" (click)="status.set(null)">✕</button>
+    }
+  </div>
+}
+
 @if (atarViewActive() && caloMapOpen()) {
   <lib-calo-map-panel [eventKey]="eventKeys()[currentEventIndex()]" (closed)="caloMapOpen.set(false)"></lib-calo-map-panel>
 }
+}
+
+@if (dragging()) {
+  <div class="drop-overlay">Drop simulation, reconstruction or geometry files - or a whole run folder</div>
 }

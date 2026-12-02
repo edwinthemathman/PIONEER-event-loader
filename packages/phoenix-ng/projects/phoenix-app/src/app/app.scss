@@ -82,3 +82,45 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+.load-status {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 6px 12px;
+  color: #fff;
+  font: 13px sans-serif;
+  background: rgba(20, 20, 20, 0.85);
+  border-radius: 6px;
+
+  &.error {
+    background: rgba(127, 29, 29, 0.92);
+  }
+
+  button {
+    cursor: pointer;
+    background: transparent;
+    color: #fff;
+    border: none;
+  }
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font: 20px sans-serif;
+  background: rgba(37, 99, 235, 0.25);
+  border: 3px dashed rgba(147, 197, 253, 0.9);
+  pointer-events: none;
+}

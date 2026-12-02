@@ -15,19 +15,9 @@ import {
   EventTruth,
   RecoFile,
   RecoSummary,
+  GeometryFormat,
+  GeometryLoadResult,
 } from 'phoenix-event-display';
-
-/** One entry in assets/config/root-geometries.json. */
-export interface RootGeometryFile {
-  label: string;
-  path: string;
-}
-
-/** One entry in assets/config/root-simulations.json. */
-export interface RootSimulationFile {
-  label: string;
-  path: string;
-}
 
 /**
  * Thin Angular wrapper around the framework-agnostic EventDisplay class
@@ -60,41 +50,12 @@ export class EventDisplayService {
     return this.eventDisplay;
   }
 
-  /** Lists the real ROOT detector geometry files available under assets/geometry/pioneer/. */
-  async listRootGeometryFiles(): Promise<RootGeometryFile[]> {
-    const response = await fetch('assets/config/root-geometries.json');
-    return (await response.json()) as RootGeometryFile[];
-  }
-
-  /** Lists the real PIONEER simulation files available under assets/files/root/simulations/ (see .gitignore - these are local-only, not committed). */
-  async listRootSimulationFiles(): Promise<RootSimulationFile[]> {
-    const response = await fetch('assets/config/root-simulations.json');
-    const bundled = (await response.json()) as RootSimulationFile[];
-    return [...bundled, ...(await this.listUserSimulationFiles())];
-  }
-
-  /** Files from a run directory mounted into the Docker image (see docker/10-user-data.sh). Absent outside Docker, which is normal. */
-  private async listUserSimulationFiles(): Promise<RootSimulationFile[]> {
-    try {
-      const response = await fetch('assets/config/user-files.json');
-      if (!response.ok || !(response.headers.get('content-type') ?? '').includes('json')) {
-        return [];
-      }
-      return (await response.json()) as RootSimulationFile[];
-    } catch {
-      return [];
-    }
-  }
-
   /**
-   * Loads real detector geometry from a ROOT file's TGeoManager (see
-   * ImportManager.loadGeometryFromRoot() in phoenix-event-display).
-   * Replaces whatever geometry is currently shown.
+   * Loads geometry in any supported format (see EventDisplay.loadGeometryFile()).
+   * `replace` swaps out the detector; meshes are added with replace=false.
    */
-  async loadRootGeometry(file: RootGeometryFile): Promise<void> {
-    const response = await fetch(file.path);
-    const buffer = await response.arrayBuffer();
-    await this.getEventDisplay().loadGeometryFromRoot(buffer, file.label);
+  async loadGeometryFile(source: string | File, label: string, format: GeometryFormat, replace: boolean): Promise<Omit<GeometryLoadResult, 'group'>> {
+    return this.getEventDisplay().loadGeometryFile(source, label, { format, replace });
   }
 
   /**
@@ -104,7 +65,7 @@ export class EventDisplayService {
    * opened file/loader around so loadRntupleEvent() can switch to any of
    * the others afterward without re-reading the file from scratch.
    */
-  async loadRootFile(source: string | File): Promise<void> {
+  async loadRootFile(source: string | File, reco?: string | File | null): Promise<void> {
     const loader = new RntupleEventLoader();
     const file = await loader.openRootFile(source);
 
@@ -113,7 +74,8 @@ export class EventDisplayService {
     }
 
     this.eventKeys = await loader.getEventList(file);
-    loader.setRecoFile(typeof source === 'string' ? await this.openPairedReco(source) : null);
+    // An explicit reco (a mounted or opened *_rec.root) wins; otherwise look next to a URL.
+    loader.setRecoFile(reco !== undefined ? await this.openReco(reco) : typeof source === 'string' ? await this.openPairedReco(source) : null);
     this.rntupleLoader = loader;
     this.rntupleFile = file;
     await this.loadRntupleEvent(0);
@@ -125,6 +87,18 @@ export class EventDisplayService {
    * if it was generated, sits right next to it. Missing reco is normal, not
    * an error.
    */
+  private async openReco(reco: string | File | null): Promise<RecoFile | null> {
+    if (!reco) {
+      return null;
+    }
+    try {
+      return await RecoFile.open(reco);
+    } catch (error) {
+      console.warn('Reconstruction file could not be read', error);
+      return null;
+    }
+  }
+
   private async openPairedReco(simPath: string): Promise<RecoFile | null> {
     if (!/_sim\.root$/.test(simPath)) {
       return null;

@@ -1,22 +1,7 @@
 <div class="toolbar">
   <!-- Top bar: what to look at -->
-  <header class="topbar">
-    @if (simulationFiles.length) {
-      <label class="geometry-file-select">
-        Simulation
-        <select (change)="onSimulationFileChange($event)">
-          <option value="" selected disabled>Load a simulation…</option>
-          @for (file of simulationFiles; track file.path) {
-            <option [value]="file.path">{{ file.label }}</option>
-          }
-        </select>
-      </label>
-    }
-
-    <label class="file-input" title="Open your own *_sim.root (a *_rec.root next to it is paired automatically when loaded from a URL)">
-      Open file
-      <input type="file" accept=".root" (change)="onFileInputChange($event)" />
-    </label>
+  <header class="topbar" #topbar>
+    <ng-content select="[file-bar]"></ng-content>
 
     @if (eventKeys.length) {
       <div class="event-select">
@@ -104,7 +89,7 @@
             @if (focusedPart) {
               <p class="hint">Press Reset camera to choose parts again.</p>
             }
-            @for (part of parts; track part.id) {
+            @for (part of allParts; track part.id) {
               <label class="overlay-toggle">
                 <input
                   type="checkbox"

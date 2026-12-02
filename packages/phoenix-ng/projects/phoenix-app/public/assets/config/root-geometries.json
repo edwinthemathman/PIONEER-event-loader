@@ -1,6 +1,8 @@
 [
   {
     "label": "PIONEER Default LYSO",
-    "path": "assets/geometry/pioneer/default-lyso.root"
+    "path": "assets/geometry/pioneer/default-lyso.root",
+    "geometrySha1": "2bcda87c290b7cb5b8e2a6a5472a5f9e023e7ff3",
+    "default": true
   }
 ]

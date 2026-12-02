@@ -1,0 +1,66 @@
+<div class="file-bar">
+  @if (groups().length) {
+    <label>
+      Run
+      <select (change)="onSimulation($event)" title="Simulation file">
+        @if (!session.currentSimulationId()) {
+          <option value="" selected disabled>Load a simulation…</option>
+        }
+        @for (group of groups(); track group.label) {
+          <optgroup [label]="group.label">
+            @for (sim of group.items; track sim.id) {
+              <option [value]="sim.id" [selected]="sim.id === session.currentSimulationId()">{{ sim.label }}</option>
+            }
+          </optgroup>
+        }
+      </select>
+    </label>
+  }
+
+  @if (session.geometries().length) {
+    <label>
+      Geometry
+      <select (change)="onGeometry($event)" title="Detector geometry. Auto picks the one each run was made with.">
+        <option value="" [selected]="!session.pinnedGeometryId()">Auto (match the run)</option>
+        @for (geometry of session.geometries(); track geometry.id) {
+          <option [value]="geometry.id" [selected]="geometry.id === session.pinnedGeometryId()">{{ geometryTitle(geometry) }}</option>
+        }
+      </select>
+    </label>
+  }
+
+  @if (geometryLine(); as line) {
+    <span class="geometry-status" [class.warn]="line.warn" [title]="line.long">{{ line.warn ? '⚠ ' + line.short : '✓' }}</span>
+  }
+
+  <label class="open" title="Open simulation (.root), reconstruction (_rec.root) and geometry (.gdml, .root, .tg, .obj, .stl, .ply, .gltf, .glb) files. They are read in your browser, not uploaded.">
+    Open…
+    <input type="file" multiple [accept]="accept" (change)="onFiles($event)" />
+  </label>
+  <label class="open" title="Open a whole run folder: every simulation, reconstruction and geometry file in it">
+    Folder…
+    <input type="file" webkitdirectory (change)="onFiles($event)" />
+  </label>
+
+  @if (session.mountedMeshes.length) {
+    <select class="add-part" (change)="onPart($event)" title="Mesh files in the mounted folder">
+      <option value="" selected>Add part…</option>
+      @for (mesh of session.mountedMeshes; track mesh.id) {
+        <option [value]="mesh.id">{{ mesh.label }}</option>
+      }
+    </select>
+  }
+
+  @if (session.notes().length) {
+    <span class="notes">
+      <button type="button" (click)="notesOpen.set(!notesOpen())">{{ session.notes().length }} skipped ▾</button>
+      @if (notesOpen()) {
+        <ul>
+          @for (note of session.notes(); track note.name) {
+            <li [class.warn]="note.level === 'warn'"><strong>{{ note.name }}</strong>: {{ note.text }}</li>
+          }
+        </ul>
+      }
+    </span>
+  }
+</div>

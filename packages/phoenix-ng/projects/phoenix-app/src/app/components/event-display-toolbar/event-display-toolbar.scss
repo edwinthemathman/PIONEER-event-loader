@@ -36,10 +36,10 @@
   }
 
   .sidepanel {
-    top: 64px;
+    top: calc(var(--topbar-bottom, 52px) + 12px);
     left: 12px;
     width: 330px;
-    max-height: calc(100vh - 64px - 100px);
+    max-height: calc(100vh - var(--topbar-bottom, 52px) - 112px);
     display: flex;
     flex-direction: column;
   }
