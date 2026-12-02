@@ -97,11 +97,26 @@ export class ImportManager {
     // of an object share a name, so reads are addressed as "name;cycle",
     // not just the bare name.
     const geoManager = await file.readObject(`${key.fName};${key.fCycle}`);
+    return this.buildFromGeo(geoManager);
+  }
+
+  /**
+   * Turns a TGeo object tree (a TGeoManager read from a .root file, or one
+   * assembled in memory by the GDML / Geant4-text parsers) into the display's
+   * geometry group, with every PIONEER convention applied: cm→mm, ATAR
+   * LOD/layers/strip planes, crystal IDs, cabling, tracker groups.
+   *
+   * @param geo a TGeoManager (or TGeoVolume) in jsroot's object layout, in cm
+   * @param options.defaultColors colour volumes by material Z the way ROOT's
+   *   TGeoManager::DefaultColors() does - used for parsed GDML, whose volumes
+   *   carry no ROOT colour indices of their own
+   */
+  buildFromGeo(geo: unknown, options: { defaultColors?: boolean } = {}): Group {
     // Hand the TGeoManager to jsroot's own geometry builder, which walks
     // ROOT's volume/shape tree and produces a renderable 3D object graph.
     // numfaces caps how finely curved shapes get tessellated, so a large
     // detector doesn't produce more triangles than the browser can handle.
-    const jsrootObject3d = buildRootGeometry(geoManager, { numfaces: 200000 });
+    const jsrootObject3d = buildRootGeometry(geo, { numfaces: 200000, dflt_colors: options.defaultColors === true });
 
     // jsroot's output can't be used as-is - see cloneIntoOwnThree() below
     // for why - so rebuild it using our own three.js classes before
