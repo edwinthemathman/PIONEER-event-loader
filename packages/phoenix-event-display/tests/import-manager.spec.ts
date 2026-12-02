@@ -320,3 +320,28 @@ describe('ImportManager.loadGeometryFromRoot', () => {
     expect(crystal!.visible).toBe(true);
   });
 });
+
+describe('ImportManager.loadGeometryFile', () => {
+  beforeEach(() => build.mockClear());
+
+  it('builds GDML through the same jsroot path, coloured by material like ROOT', async () => {
+    const gdml = `<gdml><solids><box name="w" x="10" y="10" z="10"/></solids>
+      <structure><volume name="world"><solidref ref="w"/></volume></structure>
+      <setup name="s" version="1"><world ref="world"/></setup></gdml>
+      <!-- Geometry SHA1\n${'a'.repeat(40)}\n-->`;
+    const result = await new ImportManager().loadGeometryFile(new TextEncoder().encode(gdml).buffer as ArrayBuffer, 'gdml', 'Mine');
+    expect(build).toHaveBeenCalledTimes(1);
+    const [geo, options] = build.mock.calls[0] as unknown as [{ _typename: string; fMasterVolume: { fName: string } }, { dflt_colors: boolean }];
+    expect(geo._typename).toBe('TGeoManager');
+    expect(geo.fMasterVolume.fName).toBe('world');
+    expect(options.dflt_colors).toBe(true);
+    expect(result).toMatchObject({ format: 'gdml', sha1: 'a'.repeat(40), warnings: [], isDetector: true });
+  });
+
+  it('adds meshes as an extra part, not the detector', async () => {
+    const result = await new ImportManager().loadGeometryFile(new TextEncoder().encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n').buffer as ArrayBuffer, 'obj', 'tiling');
+    expect(build).not.toHaveBeenCalled();
+    expect(result.isDetector).toBe(false);
+    expect(result.group.name).toBe('tiling');
+  });
+});

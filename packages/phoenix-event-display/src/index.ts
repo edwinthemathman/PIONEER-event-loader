@@ -22,3 +22,8 @@ export * from './helpers/volume-key';
 export * from './helpers/direction-match';
 export * from './helpers/crystal-matcher';
 export * from './views/atar-view-controller';
+export * from './loaders/geometry/detect';
+export * from './loaders/geometry/gdml-parser';
+export * from './loaders/geometry/g4-text-geometry';
+export * from './loaders/geometry/mesh-formats';
+export * from './loaders/geometry/tgeo';

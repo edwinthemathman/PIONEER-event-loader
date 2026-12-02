@@ -6,7 +6,8 @@ import { SelectionManager, HoverCallback, SelectionCallback } from './managers/s
 import { PickManager, PickCallback, PickAnchorCallback } from './managers/pick-manager';
 import type { EventTruth, ParticleInfo } from './loaders/truth';
 import type { RecoSummary } from './loaders/rntuple-reco-loader';
-import { ImportManager } from './managers/import-manager';
+import { ImportManager, GeometryLoadResult } from './managers/import-manager';
+import { GeometryFormat, geometryFormatOf } from './loaders/geometry/detect';
 import { expandBoxExcludingFlagged, EXCLUDE_FROM_CAMERA_FIT } from './helpers/bounding-box';
 import { buildCrystalIndex, CrystalInfo } from './helpers/crystal-matcher';
 import type { AtarRenderMode, CrystalEnergy, RntupleEventLoader } from './loaders/rntuple-event-loader';
@@ -295,25 +296,51 @@ export class EventDisplay {
 
   /**
    * Loads real detector geometry from a ROOT file's TGeoManager (see
-   * ImportManager.loadGeometryFromRoot()). By default replaces any
-   * previously loaded geometry, since this is meant for switching between
-   * detector geometry files rather than layering them; pass `replace:
-   * false` to add alongside what's already there instead.
+   * ImportManager.loadGeometryFromRoot()). Kept for existing callers;
+   * loadGeometryFile() handles every format.
    */
   async loadGeometryFromRoot(
     source: string | File | ArrayBuffer,
     name: string,
     options?: { objectName?: string; replace?: boolean },
   ): Promise<void> {
-    // All the actual ROOT parsing / jsroot-to-three.js conversion happens
-    // in ImportManager; this method is just the scene bookkeeping around
-    // it - swap out old geometry, add the new geometry, point the camera
-    // at it.
     const group = await this.importManager.loadGeometryFromRoot(source, options?.objectName);
-    // Default to replacing whatever geometry is already shown, since this
-    // call is meant for switching detector files, not stacking them.
-    // Callers that do want to layer geometry on top pass replace: false.
-    if (options?.replace ?? true) {
+    this.installGeometry(group, name, options?.replace ?? true);
+  }
+
+  /**
+   * Loads detector geometry from any supported file: TGeoManager .root,
+   * GDML, Geant4 text geometry (.tg), or a mesh (.obj/.stl/.ply/.gltf/.glb).
+   * The format comes from `options.format` or the file name.
+   *
+   * Detector formats replace the current geometry by default (this is for
+   * switching detector files); meshes are added alongside it as an extra
+   * part unless `replace: true`.
+   *
+   * @returns the format read, the geometry SHA1 the file records (GDML), and any warnings
+   */
+  async loadGeometryFile(
+    source: string | File | ArrayBuffer,
+    name: string,
+    options?: { format?: GeometryFormat; replace?: boolean; unitToMm?: number },
+  ): Promise<Omit<GeometryLoadResult, 'group'>> {
+    const fileName = typeof source === 'string' ? source : source instanceof ArrayBuffer ? name : source.name;
+    const format = options?.format ?? geometryFormatOf(fileName);
+    if (!format) {
+      throw new Error(`${fileName}: not a geometry file this display reads (.root, .gdml, .tg, .obj, .stl, .ply, .gltf, .glb)`);
+    }
+    const { group, ...info } = await this.importManager.loadGeometryFile(source, format, name, options?.unitToMm);
+    this.installGeometry(group, name, options?.replace ?? info.isDetector);
+    return info;
+  }
+
+  /**
+   * Scene bookkeeping around a freshly built geometry group: swap out the
+   * old geometry (when replacing), add the new one, refresh the ATAR caches
+   * and point the camera at it.
+   */
+  private installGeometry(group: Group, name: string, replace: boolean): void {
+    if (replace) {
       // Also removes the ATAR center line, which lives in the geometry
       // group (see addAtarCenterLine()) rather than directly on the scene.
       this.sceneManager.clearGeometry();

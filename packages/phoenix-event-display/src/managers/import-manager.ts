@@ -20,6 +20,22 @@ import { build as buildRootGeometry } from 'jsroot/geom';
 import { buildAtarProxy } from '../loaders/objects/lod-proxy';
 import { ATAR_STRIP_GEOMETRY, buildAtarStripPlanes, stripCenter } from '../loaders/objects/atar-strips';
 import { expandBoxExcludingFlagged } from '../helpers/bounding-box';
+import { parseGdml } from '../loaders/geometry/gdml-parser';
+import { parseG4TextGeometry } from '../loaders/geometry/g4-text-geometry';
+import { MeshFormat, parseMeshFile } from '../loaders/geometry/mesh-formats';
+import { GeometryFormat, readSource } from '../loaders/geometry/detect';
+
+/** What a geometry file turned into, besides the scene group. */
+export interface GeometryLoadResult {
+  group: Group;
+  format: GeometryFormat;
+  /** Geometry SHA1 recorded in the file (GDML trailer), for pairing with simulations. */
+  sha1: string | null;
+  /** Parts that could not be represented exactly. */
+  warnings: string[];
+  /** False for plain meshes, which are extra parts rather than the detector. */
+  isDetector: boolean;
+}
 
 /**
  * Structural shape of the Object3D tree jsroot's `build()` returns -
@@ -61,6 +77,31 @@ export class ImportManager {
     const group = new Group();
     group.add(object);
     return group;
+  }
+
+  /**
+   * Loads detector geometry in any supported format: a TGeoManager .root
+   * file, GDML, Geant4 text geometry (.tg), or a plain mesh (.obj, .stl,
+   * .ply, .gltf, .glb). TGeo-based formats get every PIONEER convention via
+   * buildFromGeo(); meshes are added as-is.
+   *
+   * @param unitToMm for meshes only: size of one file unit in mm
+   */
+  async loadGeometryFile(source: string | File | ArrayBuffer, format: GeometryFormat, name: string, unitToMm = 1): Promise<GeometryLoadResult> {
+    switch (format) {
+      case 'root':
+        return { group: await this.loadGeometryFromRoot(source), format, sha1: null, warnings: [], isDetector: true };
+      case 'gdml': {
+        const parsed = parseGdml(await readSource(source, 'text'), name);
+        return { group: this.buildFromGeo(parsed.geo, { defaultColors: true }), format, sha1: parsed.sha1, warnings: parsed.warnings, isDetector: true };
+      }
+      case 'tg': {
+        const parsed = parseG4TextGeometry(await readSource(source, 'text'), name);
+        return { group: this.buildFromGeo(parsed.geo, { defaultColors: true }), format, sha1: null, warnings: parsed.warnings, isDetector: true };
+      }
+      default:
+        return { group: await parseMeshFile(await readSource(source, 'bytes'), format as MeshFormat, name, unitToMm), format, sha1: null, warnings: [], isDetector: false };
+    }
   }
 
   /**
