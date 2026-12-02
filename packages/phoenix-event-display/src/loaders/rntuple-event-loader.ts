@@ -1,3 +1,4 @@
+import type { AtarHitRecord } from '../helpers/direction-match';
 import { Group, Vector3, Color } from 'three';
 // jsroot ships no types for its ESM subpath exports. The subpath imports
 // (rather than the 'jsroot' barrel, which re-exports GUI modules that pull in
@@ -896,6 +897,19 @@ export class RntupleEventLoader {
     const haloOnlyTrackIds = new Set([...haloTrackIds].filter((id) => !atarTrackIds.has(id)));
     eventGroup.userData['haloTrackIds'] = haloOnlyTrackIds;
     // Per-step strip data for the strip view (EventDisplay.paintAtarStrips()).
+    // One record per ATAR step, independent of the render mode - the ATAR view's hit table.
+    eventGroup.userData['atarHits'] = atarHits.map(
+      (h, index): AtarHitRecord => ({
+        index,
+        trackID: h.trackID,
+        pdgid: h.pdgid,
+        time: h.time,
+        edep: h.edep,
+        x: (h.x0 + h.x1) / 2,
+        y: (h.y0 + h.y1) / 2,
+        z: (h.z0 + h.z1) / 2,
+      }),
+    );
     eventGroup.userData['atarStripHits'] = atarHits.map((h) => ({
       pxlID: h.pxlID,
       edep: h.edep,

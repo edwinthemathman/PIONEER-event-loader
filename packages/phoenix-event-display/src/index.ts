@@ -19,3 +19,5 @@ export * from './loaders/rntuple-reco-loader';
 export * from './loaders/momentum-link';
 export * from './helpers/pick';
 export * from './helpers/volume-key';
+export * from './helpers/direction-match';
+export * from './helpers/crystal-matcher';

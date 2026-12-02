@@ -261,6 +261,13 @@ describe('RntupleEventLoader', () => {
     expect(atarGroup.userData['timeRange']).toEqual({ min: 0.1, max: 0.4 });
   });
 
+  it('keeps a render-mode-independent ATAR hit table at each step midpoint', async () => {
+    const loader = new RntupleEventLoader();
+    await loader.getEventList(fakeFile);
+    const group = await loader.buildEventData(fakeFile, '1/30');
+    expect(group.userData['atarHits']).toEqual([{ index: 0, trackID: 5, pdgid: 13, time: 1, edep: 0.03, x: 0.1, y: 0, z: 0 }]);
+  });
+
   it('reports the event time range across tracker, atar, and calo hits combined', async () => {
     const loader = new RntupleEventLoader();
     await loader.getEventList(fakeFile);
