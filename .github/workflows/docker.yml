@@ -18,6 +18,8 @@ permissions:
 
 jobs:
   image:
+    # Publish only from the public repository, not from private copies.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

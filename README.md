@@ -6,55 +6,122 @@ in the browser. It reads the same `.root` files the collaboration's software
 produces (`geometry-build`, `G4Pioneer`, `gaudirun.py`), so there is no
 conversion step.
 
-## Quick start
+## Getting started
 
-There are three ways to run it. All of them read your files on your own
-machine; nothing is uploaded.
+Pick one of three ways to run it. All of them open your files on your own
+computer; nothing is uploaded anywhere.
 
-**1. Web page (nothing to install).** Open the published page
-(`https://edwinthemathman.github.io/PIONEER-event-loader/`), then press
-**Folder…** or drag your run folder onto the window.
+| You have | Use | Setup time |
+|---|---|---|
+| Just a web browser | [Option 1: the web page](#option-1-the-web-page) | none |
+| Docker | [Option 2: the Docker image](#option-2-the-docker-image) | one download |
+| Docker and Git, and want to change the code or work offline | [Option 3: build it yourself](#option-3-build-it-yourself) | a few minutes |
 
-**2. Prebuilt Docker image on a run folder.** From this repository:
+Every option starts with five demo runs (Michel, π→eν, decays in flight) so you
+can try it before you have data of your own. To make your own run, see
+[Making a run with the PIONEER software](#making-a-run-with-the-pioneer-software).
 
-```bash
-./pioneer-display path/to/my-run          # http://localhost:8080
-./pioneer-display path/to/my-run --port 9000
-```
+Any recent Chrome, Edge, Firefox or Safari works. The display uses WebGL, so
+hardware acceleration must be on in the browser settings.
 
-That is `docker run --rm -p 8080:80 -v "$PWD/my-run":/data:ro
-ghcr.io/edwinthemathman/pioneer-event-display`, which also works without
-this checkout.
+### Option 1: the web page
 
-**3. Build it yourself.** You need [Docker](https://docs.docker.com/get-docker/)
-and [Git LFS](https://git-lfs.com) (the bundled demo runs are stored in LFS):
+1. Open **https://edwinthemathman.github.io/PIONEER-event-loader/**.
+2. A demo run is on screen straight away.
+3. To see your own run, press **Folder…** in the top bar and choose the folder
+   with your files, or drag the folder onto the window.
 
-```bash
-git clone https://github.com/edwinthemathman/PIONEER-event-loader.git
-cd PIONEER-event-loader
-git lfs pull            # fetches the ~95 MB of bundled simulation files
-docker compose up       # first build takes a few minutes
-```
+The files are read by your browser. They are not sent to any server.
 
-Then open **http://localhost:8080**. `./pioneer-display --build my-run` builds
-the image from this checkout and serves a folder in one step. If the build stops
-with "these simulation files are Git LFS pointers", run
-`git lfs install && git lfs pull` and build again.
+### Option 2: the Docker image
 
-### Look at your own run
+1. Install Docker:
+   - **macOS / Windows:** [Docker Desktop](https://docs.docker.com/get-docker/). Start it once and wait until it says it is running.
+   - **Linux:** [Docker Engine](https://docs.docker.com/engine/install/). To run it without `sudo`, run `sudo usermod -aG docker $USER` and log in again.
+2. In a terminal, go to the folder with your run and start the display:
 
-Make the run with the PIONEER container as usual. The display reads its outputs
-directly:
+   **macOS / Linux**
+   ```bash
+   cd path/to/my-run
+   docker run --rm -p 8080:80 -v "$PWD":/data:ro ghcr.io/edwinthemathman/pioneer-event-display
+   ```
 
-```bash
-geometry-build baseline_geometry.json   # writes baseline_geometry.gdml / _raw.gdml / .root
-G4Pioneer test.mac                      # writes test_sim.root
-gaudirun.py test.py                     # writes test_rec.root (optional)
-```
+   **Windows (PowerShell)**
+   ```powershell
+   cd path\to\my-run
+   docker run --rm -p 8080:80 -v "${PWD}:/data:ro" ghcr.io/edwinthemathman/pioneer-event-display
+   ```
+3. Open **http://localhost:8080**. Your run is selected first; the demo runs
+   are still in the **Run** list.
+4. Press `Ctrl+C` in the terminal to stop it.
 
-Then open the folder: run `./pioneer-display .` in it, or use **Folder…** or
-**Open…** in the top bar, or drop the files onto the window. The display sorts
-out what each file is:
+The first start downloads the image (about 150 MB). It runs on Intel and ARM
+machines, including Apple Silicon. With a copy of this repository, the script
+`./pioneer-display path/to/my-run` does the same thing (`--port 9000` picks
+another port).
+
+### Option 3: build it yourself
+
+1. Install [Docker](https://docs.docker.com/get-docker/), [Git](https://git-scm.com/downloads)
+   and [Git LFS](https://git-lfs.com) (`brew install git-lfs` on macOS,
+   `sudo apt install git-lfs` on Debian/Ubuntu; Git for Windows includes it).
+   Run `git lfs install` once.
+2. Get the code and the demo runs (the demo runs are about 95 MB, stored in Git LFS):
+   ```bash
+   git clone https://github.com/edwinthemathman/PIONEER-event-loader.git
+   cd PIONEER-event-loader
+   git lfs pull
+   ```
+3. Build and start it:
+   ```bash
+   ./pioneer-display --build path/to/my-run   # or just: docker compose up
+   ```
+   The first build takes a few minutes.
+4. Open **http://localhost:8080**.
+
+To work on the code without Docker, see [Developing](#developing).
+
+## Making a run with the PIONEER software
+
+The display reads exactly what PIONEER's own tools write, so a normal
+simulation is all you need. You need access to the
+[PIONEER-Experiment/main](https://github.com/PIONEER-Experiment/main)
+repository and an SSH key on your GitHub account (its README explains both).
+
+1. **Get the PIONEER software and its container** (once):
+   ```bash
+   git clone --recurse-submodules git@github.com:PIONEER-Experiment/main.git PIONEER
+   PIONEER/setup.sh -e
+   source PIONEER/install/setenv.sh     # add this line to your ~/.bashrc or ~/.zshrc
+   pioneer-get-docker                   # downloads the PIONEER container
+   ```
+2. **Start the container in an empty folder** (the folder is shared with the container as `/workdir`):
+   ```bash
+   mkdir -p ~/pioneer-runs/test && cd ~/pioneer-runs/test
+   pidock
+   ```
+3. **Inside the container, build once, then simulate:**
+   ```bash
+   build                                  # first time only (takes a while)
+   pioneer-prod                           # copies the standard run configurations here
+   geometry-build baseline_geometry.json  # writes baseline_geometry.gdml and .root
+   G4Pioneer test.mac                     # 10,000 π→eν events → test_sim.root
+   gaudirun.py test.py                    # optional: reconstruction → test_rec.root
+   exit
+   ```
+   The other `.mac` files from `pioneer-prod` (`pienu.mac`, `mudif.mac`,
+   `pidif.mac`, ...) make the other kinds of runs.
+4. **Open the folder in the display:** `~/pioneer-runs/test` now holds
+   `test_sim.root`, `test_rec.root` and `baseline_geometry.gdml`. Use any of the
+   three options above on that folder. The display picks the geometry the run
+   was made with (a ✓ appears next to **Geometry**).
+
+If `gaudirun.py` fails, skip it: the display works without reconstruction.
+
+## What the display reads
+
+You can open a single file, several files, or a whole run folder. The display
+works out what each file is:
 
 | File | What the display does with it |
 |---|---|
@@ -68,19 +135,33 @@ out what each file is:
 | `*_hst*.root`, old TTree output | Skipped, with a note saying why |
 
 **Which geometry goes with which run.** Every `*_sim.root` records the geometry
-it was simulated with (`GeoHeader`). The display picks the geometry with the
-same geometry SHA1 (the `Geometry SHA1` trailer `geometry-build` writes into the
-GDML), then one with the same file name as the run recorded, then the bundled
-default. A ✓ next to the **Geometry** dropdown means the match is proven;
-⚠ means it is not, and hovering it shows which geometry the run wants. Pick a
-geometry by hand in the dropdown, or choose *Auto* to go back to matching.
+it was simulated with. The display picks the geometry with the same geometry
+SHA1 (the `Geometry SHA1` line `geometry-build` writes at the end of the GDML),
+then one with the same file name the run recorded, then the bundled default.
+A ✓ next to the **Geometry** dropdown means the match is proven. ⚠ means it is
+not; hover over it to see which geometry the run wants, then open that run's
+`.gdml`. You can also pick a geometry by hand, or choose *Auto* to go back to
+matching.
 
-GDML is read in the browser with the conventions of Geant4's own reader. Solids:
-box, tube, cone, sphere, orb, polycone, polyhedra, xtru, trd, trap, para, arb8,
-eltube, torus, tessellated, scaled, and union / subtraction / intersection.
-Anything else is drawn as a tiny placeholder and listed as a warning. Colours
-follow ROOT's defaults by material, as for a `.root` geometry. Replicas,
+GDML is read with the conventions of Geant4's own reader. Solids: box, tube,
+cone, sphere, orb, polycone, polyhedra, xtru, trd, trap, para, arb8, eltube,
+torus, tessellated, scaled, and union / subtraction / intersection. Anything
+else is drawn as a tiny placeholder and listed as a warning. Replicas,
 parameterised volumes and reflections are not drawn.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `port is already allocated` | Another program uses port 8080. Use `-p 9000:80` (or `--port 9000`) and open http://localhost:9000. |
+| `Cannot connect to the Docker daemon` | Start Docker Desktop (or `sudo systemctl start docker` on Linux) and try again. |
+| `permission denied` from Docker on Linux | Run `sudo usermod -aG docker $USER`, then log out and back in. |
+| The 3D view stays black or empty | Turn on hardware acceleration in the browser settings and reload; WebGL is required. |
+| Your run is not in the **Run** list | The file name must end in `_sim.root`. In Docker, the file can be at most three subfolders deep inside the mounted folder. |
+| ⚠ next to **Geometry** | The run was made with a different geometry. Open the `.gdml` (or `.root`) that `geometry-build` wrote for that run. |
+| "*n* skipped" in the top bar | Click it: it lists the files that were not drawn and why. |
+| Build stops with "these simulation files are Git LFS pointers" | Run `git lfs install && git lfs pull`, then build again. |
+| No reconstruction overlay | Put the `*_rec.root` next to its `*_sim.root` with the same name (`test_sim.root` ↔ `test_rec.root`) and open both. |
 
 ## Using it
 
